@@ -31,13 +31,15 @@ if (!is_file($allow)) {
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $f = fn(string $k) => trim((string)($_POST[$k] ?? ''));
     try {
-        if (strlen($f('admin_pass')) < 8) throw new RuntimeException('Kata sandi admin minimal 8 karakter.');
-        if (!filter_var($f('admin_email'), FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Email admin tidak valid.');
+        Auth::checkPassword($f('admin_pass'), 'admin');
+        $adminUser = Auth::cleanUsername($f('admin_user'));
+        if (!$adminUser) throw new RuntimeException('Nama pengguna admin wajib diisi.');
+        if (!empty($_POST['demo']) && in_array($adminUser, ['manager', 'kasir', 'terapis1', 'terapis2', 'terapis3', 'pelanggan'], true)) throw new RuntimeException('Nama pengguna itu dipakai akun contoh. Pilih nama lain.');
         $cfg = ['driver' => 'mysql', 'host' => $f('db_host') ?: 'localhost', 'name' => $f('db_name'), 'user' => $f('db_user'), 'pass' => (string)($_POST['db_pass'] ?? '')];
         try { DB::connect($cfg); } catch (Throwable $e) { throw new RuntimeException('Tidak dapat terhubung ke database: ' . $e->getMessage()); }
         if (Setup::isInstalled()) throw new RuntimeException('Database ini sudah berisi data aplikasi. Gunakan database kosong.');
         Setup::createTables();
-        Setup::seed($f('admin_pass'), !empty($_POST['demo']), mb_strtolower($f('admin_email')));
+        Setup::seed($f('admin_pass'), !empty($_POST['demo']), $adminUser, null);
         $dir = rtrim(str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'])), '/');
         file_put_contents(APP_ROOT . '/config.local.php', "<?php\nreturn " . var_export($cfg + ['base_path' => $dir], true) . ";\n");
         @chmod(APP_ROOT . '/config.local.php', 0640);
@@ -46,10 +48,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } catch (Throwable $e) { $msg = $e->getMessage(); }
 }
 
-if ($ok) page('<h1>Pemasangan berhasil 🌸</h1><div class="o">Aplikasi siap dipakai. Berkas pemasangan telah dikunci.</div><p>Masuk sebagai admin dengan email dan kata sandi yang Anda isi, lalu lengkapi: <b>Pengaturan → Lokasi Absensi</b> (verifikasi titik), durasi layanan, nama terapis, dan jadwal.</p><p><a href="' . e(base_url('login')) . '">Buka halaman masuk →</a></p>');
+if ($ok) page('<h1>Pemasangan berhasil 🌸</h1><div class="o">Aplikasi siap dipakai. Berkas pemasangan telah dikunci.</div><p>Masuk sebagai admin dengan nama pengguna dan kata sandi yang Anda isi, lalu lengkapi: <b>Pengaturan → Lokasi Absensi</b> (verifikasi titik), durasi layanan, nama terapis, dan jadwal.</p><p><a href="' . e(base_url('login')) . '">Buka halaman masuk →</a></p>');
 
 page('<h1>Pemasangan ND Japanese Head Spa</h1><p>Buat dulu database MySQL dan pengguna di cPanel → <b>MySQL® Databases</b> (beri semua hak), lalu isi di bawah.</p>' . ($msg ? '<div class="e">' . e($msg) . '</div>' : '') . '
 <form method="post"><label>Host database</label><input name="db_host" value="localhost"><label>Nama database</label><input name="db_name" required placeholder="akun_ndbeauty"><label>Pengguna database</label><input name="db_user" required placeholder="akun_ndapp"><label>Kata sandi database</label><input name="db_pass" type="password">
-<hr><label>Nama admin: akun admin pemilik</label><label>Email admin</label><input name="admin_email" type="email" required><label>Kata sandi admin (min. 8 karakter)</label><input name="admin_pass" type="password" required minlength="8">
+<hr><label>Nama admin: akun admin pemilik</label><label>Nama pengguna admin (bebas, tanpa spasi)</label><input name="admin_user" required value="admin" autocapitalize="none"><label>Kata sandi admin (min. 6 karakter)</label><input name="admin_pass" type="password" required minlength="6">
 <label style="display:flex;gap:8px;align-items:center;margin-top:14px"><input type="checkbox" name="demo" value="1" checked style="width:auto"> Isi akun contoh (manager, kasir, 3 terapis, 1 pelanggan; kata sandi <code>ND-Demo2026</code>)</label>
 <button>Pasang Aplikasi</button></form>');

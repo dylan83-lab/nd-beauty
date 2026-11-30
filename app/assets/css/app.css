@@ -235,9 +235,14 @@ table.tbl{width:100%;border-collapse:collapse;font-size:.9rem}
 .paym button.on{border-color:var(--bur);background:var(--sak-l);color:var(--bur)}
 .quick{display:flex;gap:6px;flex-wrap:wrap}.quick button{border:1px solid var(--line);background:var(--card);border-radius:999px;padding:.3rem .8rem;cursor:pointer;font-size:.85rem}
 .pos-steps{display:none}
-.receipt{font-family:ui-monospace,Consolas,monospace;font-size:.82rem;max-width:340px;margin:auto;background:#fff;color:#111;padding:16px;border:1px dashed #999}
-.receipt hr{border:0;border-top:1px dashed #999;margin:8px 0}
-.receipt .r{display:flex;justify-content:space-between;gap:8px}.receipt .c{text-align:center}
+.paper{font:12.5px/1.35 "Courier New",ui-monospace,monospace;white-space:pre;width:32ch;box-sizing:content-box;margin:0 auto;background:#fff;color:#111;padding:14px 12px;border:1px dashed #999;overflow:hidden;font-variant-ligatures:none}
+.paper span.l{display:block;font-size:2em;line-height:1.2;font-weight:700}
+.paper span.b{font-weight:700}
+.pmsg{min-height:1.2em;font-size:.88rem;font-weight:600}.pmsg.ok{color:var(--ok)}.pmsg.bad{color:var(--bad)}
+.struk-view{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:start}
+.pstate{display:flex;align-items:center;gap:8px}
+#dot{width:12px;height:12px;border-radius:50%;background:#aaa;display:inline-block;flex:none}#dot.on{background:var(--ok)}#dot.idle{background:var(--gold,#c9a24b)}
+#print-root{display:none}
 .login{max-width:430px;margin:24px auto}
 .pw{position:relative}
 
@@ -272,6 +277,10 @@ table.tbl{width:100%;border-collapse:collapse;font-size:.9rem}
   .tbl.stack-m td{display:flex;justify-content:space-between;gap:10px;border-top:0;padding:6px 12px}
   .tbl.stack-m tr{display:block;border-top:1px solid var(--line);padding:6px 0}
 }
+@media(max-width:760px){.struk-view{grid-template-columns:1fr}}
 @media print{
-  body *{visibility:hidden}.receipt,.receipt *{visibility:visible}.receipt{position:absolute;left:0;top:0;border:0;max-width:80mm}
+  body.print-receipt{background:#fff;min-height:0}
+  body.print-receipt>*:not(#print-root){display:none!important}
+  body.print-receipt #print-root{display:block}
+  #print-root .paper{font-size:2.45mm;padding:0 0 6mm;border:0;margin:0 auto}
 }

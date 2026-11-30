@@ -58,10 +58,10 @@ function confirmModal() {
     $('#authbox', m).innerHTML = `<div class="note"><b>Masuk atau daftar untuk menyelesaikan booking</b>
       <div class="tabs" style="margin:8px 0"><button type="button" class="on" data-m="login">Masuk</button><button type="button" data-m="reg">Daftar</button></div>
       <div class="stack"><div data-reg hidden><input class="in" id="an" placeholder="Nama lengkap" autocomplete="name"></div>
-      <input class="in" id="ai" placeholder="Nomor HP / email" autocomplete="username" inputmode="tel">
-      <input class="in" id="ap" type="password" placeholder="Kata sandi (min. 6)" autocomplete="current-password"></div></div>`;
+      <input class="in" id="ai" placeholder="Nama pengguna / nomor HP" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <input class="in" id="ap" type="password" placeholder="Kata sandi" autocomplete="current-password"></div></div>`;
     let mode = 'login';
-    $$('[data-m]', m).forEach(b => b.onclick = () => { mode = b.dataset.m; $$('[data-m]', m).forEach(x => x.classList.toggle('on', x === b)); $('[data-reg]', m).hidden = mode !== 'reg'; });
+    $$('[data-m]', m).forEach(b => b.onclick = () => { mode = b.dataset.m; $$('[data-m]', m).forEach(x => x.classList.toggle('on', x === b)); const reg = mode === 'reg'; $('[data-reg]', m).hidden = !reg; $('#ai', m).placeholder = reg ? 'Nomor HP / WhatsApp' : 'Nama pengguna / nomor HP'; $('#ai', m).inputMode = reg ? 'tel' : 'text'; $('#ap', m).placeholder = reg ? 'Kata sandi (min. 6)' : 'Kata sandi'; });
     m._mode = () => mode;
   };
   authBox();

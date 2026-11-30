@@ -142,7 +142,7 @@ final class Booking
     private static function decorate(array $b): array
     {
         $b['status_label'] = self::STATUS[$b['status']] ?? $b['status'];
-        $b['pay_label'] = self::PAY[$b['pay_status']] ?? $b['pay_status'];
+        if (isset($b['pay_status'])) $b['pay_label'] = self::PAY[$b['pay_status']] ?? $b['pay_status']; // daftar terapis tidak memuat pembayaran
         $b['arrive_by'] = date('H:i', strtotime($b['start_at']) - (int)S('arrive_before', '10') * 60);
         $b['start_hm'] = hm($b['start_at']);
         $b['end_hm'] = hm($b['end_at']);

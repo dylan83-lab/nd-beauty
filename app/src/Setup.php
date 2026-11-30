@@ -30,11 +30,39 @@ final class Setup
         try { return (int)DB::val('SELECT COUNT(*) FROM users') > 0; } catch (Throwable $e) { return false; }
     }
 
-    public static function seed(string $adminPass, bool $demo = true, string $adminEmail = 'admin@ndbeauty.id'): void
+    /** Pembaruan skema untuk instalasi lama; dipanggil saat aplikasi dibuka dan aman diulang. */
+    public static function migrate(): void
     {
-        DB::tx(function () use ($adminPass, $demo, $adminEmail) {
+        try { $ver = (int)(DB::val("SELECT v FROM settings WHERE k='schema_ver'") ?? 1); }
+        catch (Throwable $e) { return; } // belum terpasang
+        if ($ver >= 2) return;
+
+        // v2: nama pengguna (username) untuk masuk.
+        if (!self::hasUsername()) {
+            try { DB::$pdo->exec('ALTER TABLE users ADD COLUMN username VARCHAR(40) NULL'); }
+            catch (PDOException $e) { if (!self::hasUsername()) throw $e; }
+        }
+        try { DB::$pdo->exec('CREATE UNIQUE INDEX ux_users_username ON users(username)'); }
+        catch (PDOException $e) { if (!preg_match('/already exists|Duplicate key name/i', $e->getMessage())) throw $e; }
+        // Pegawai lama langsung mendapat nama pengguna dari bagian depan emailnya (kasir@… → kasir).
+        foreach (DB::all("SELECT id, email FROM users WHERE role<>'pelanggan' AND username IS NULL AND email IS NOT NULL ORDER BY id") as $u) {
+            try { $name = Auth::cleanUsername(explode('@', $u['email'])[0]); } catch (UserError $e) { continue; }
+            if ($name && !DB::val('SELECT 1 FROM users WHERE username=?', [$name])) DB::update('users', ['username' => $name], 'id=?', [$u['id']]);
+        }
+        if (!DB::exec("UPDATE settings SET v='2' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '2']);
+        unset($GLOBALS['__S']);
+    }
+
+    private static function hasUsername(): bool
+    {
+        try { DB::q('SELECT username FROM users LIMIT 1')->fetchAll(); return true; } catch (PDOException $e) { return false; }
+    }
+
+    public static function seed(string $adminPass, bool $demo = true, string $adminUser = 'admin', ?string $adminEmail = 'admin@ndbeauty.id'): void
+    {
+        DB::tx(function () use ($adminPass, $demo, $adminUser, $adminEmail) {
             self::seedSettings();
-            self::seedCore($adminPass, $demo, $adminEmail);
+            self::seedCore($adminPass, $demo, $adminUser, $adminEmail);
             self::seedCatalog();
             self::seedPromo();
             self::seedInventory();
@@ -45,6 +73,7 @@ final class Setup
     private static function seedSettings(): void
     {
         $s = [
+            'schema_ver' => '2',
             'biz_name' => 'ND Japanese Head Spa',
             'biz_tagline' => 'Relax • Revitalize • Rebalance',
             'biz_address' => 'Perumahan Surya Praja Permai Blok C7 No. 13, Jl. Sukahati, Cibinong, Kabupaten Bogor, Jawa Barat 16913',
@@ -57,20 +86,20 @@ final class Setup
             'att_enabled' => '0', 'att_lat' => '', 'att_lng' => '', 'att_radius' => '100', 'att_acc_max' => '50',
             'att_verified_by' => '', 'att_verified_at' => '',
             'point_value' => '100', 'manual_disc_max_pct' => '10',
-            'receipt_footer' => 'Terima kasih. Relax • Revitalize • Rebalance',
+            'receipt_footer' => "Terima kasih sudah berkunjung\nSampai jumpa kembali!",
             'howto' => "1. Pilih layanan atau paket.\n2. Pilih tanggal dan jam yang tersedia.\n3. Masuk/daftar akun lalu Konfirmasi Booking.\n4. Datang paling lambat 10 menit sebelum jadwal.\n5. Check-in di kasir, nikmati perawatan, lalu bayar di kasir.",
         ];
         foreach ($s as $k => $v) DB::tryInsert('settings', ['k' => $k, 'v' => $v]);
     }
 
-    private static function user(string $name, string $email, ?string $phone, string $role, string $pass, string $pos = ''): int
+    private static function user(string $name, ?string $username, ?string $email, ?string $phone, string $role, string $pass, string $pos = ''): int
     {
-        return DB::insert('users', ['name' => $name, 'email' => $email, 'phone' => $phone, 'pass_hash' => Auth::hash($pass), 'role' => $role, 'position' => $pos, 'active' => 1, 'created_at' => now()]);
+        return DB::insert('users', ['name' => $name, 'username' => $username, 'email' => $email, 'phone' => $phone, 'pass_hash' => Auth::hash($pass), 'role' => $role, 'position' => $pos, 'active' => 1, 'created_at' => now()]);
     }
 
-    private static function seedCore(string $adminPass, bool $demo, string $adminEmail): void
+    private static function seedCore(string $adminPass, bool $demo, string $adminUser, ?string $adminEmail): void
     {
-        $admin = self::user('Admin ND', $adminEmail, '085196741600', 'admin', $adminPass, 'Pemilik / Admin');
+        $admin = self::user('Admin ND', $adminUser, $adminEmail, '085196741600', 'admin', $adminPass, 'Pemilik / Admin');
 
         DB::insert('shifts', ['name' => 'Pagi', 'start_time' => '09:00', 'end_time' => '17:00', 'break_start' => '12:00', 'break_end' => '13:00', 'late_tol' => 10, 'early_tol' => 10, 'active' => 1]);
         DB::insert('shifts', ['name' => 'Sore', 'start_time' => '12:00', 'end_time' => '20:00', 'break_start' => '16:00', 'break_end' => '17:00', 'late_tol' => 10, 'early_tol' => 10, 'active' => 1]);
@@ -84,12 +113,12 @@ final class Setup
 
         if (!$demo) return;
         $pw = 'ND-' . 'Demo2026';
-        $m = self::user('Manager ND', 'manager@ndbeauty.id', '081200000002', 'manager', $pw, 'Manager');
-        $k = self::user('Kasir ND', 'kasir@ndbeauty.id', '081200000003', 'kasir', $pw, 'Kasir');
-        $t1 = self::user('Sari', 'terapis1@ndbeauty.id', '081200000011', 'terapis', $pw, 'Terapis');
-        $t2 = self::user('Dewi', 'terapis2@ndbeauty.id', '081200000012', 'terapis', $pw, 'Terapis');
-        $t3 = self::user('Rina', 'terapis3@ndbeauty.id', '081200000013', 'terapis', $pw, 'Terapis');
-        $c = self::user('Pelanggan Demo', 'pelanggan@ndbeauty.id', '081200000099', 'pelanggan', $pw);
+        $m = self::user('Manager ND', 'manager', 'manager@ndbeauty.id', '081200000002', 'manager', $pw, 'Manager');
+        $k = self::user('Kasir ND', 'kasir', 'kasir@ndbeauty.id', '081200000003', 'kasir', $pw, 'Kasir');
+        $t1 = self::user('Sari', 'terapis1', 'terapis1@ndbeauty.id', '081200000011', 'terapis', $pw, 'Terapis');
+        $t2 = self::user('Dewi', 'terapis2', 'terapis2@ndbeauty.id', '081200000012', 'terapis', $pw, 'Terapis');
+        $t3 = self::user('Rina', 'terapis3', 'terapis3@ndbeauty.id', '081200000013', 'terapis', $pw, 'Terapis');
+        $c = self::user('Pelanggan Demo', 'pelanggan', 'pelanggan@ndbeauty.id', '081200000099', 'pelanggan', $pw);
         DB::insert('customers', ['user_id' => $c, 'name' => 'Pelanggan Demo', 'phone' => '081200000099', 'email' => 'pelanggan@ndbeauty.id', 'points' => 0, 'created_at' => now()]);
         for ($d = 1; $d <= 7; $d++) {
             DB::insert('therapist_pattern', ['user_id' => $t1, 'weekday' => $d, 'shift_id' => 1]);

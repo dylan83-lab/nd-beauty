@@ -14,6 +14,8 @@ function staff_menu(): array
         ['s/antrean', 'Antrean', 'list', 'queue'],
         ['s/kalender', 'Kalender', 'cal', 'queue'],
         ['s/kasir', 'Kasir', 'cart', 'pos'],
+        ['s/struk', 'Cetak Struk', 'print', 'receipt'],
+        ['s/printer', 'Printer Thermal', 'bt', 'receipt'],
         ['s/pelanggan', 'Pelanggan', 'users', 'customers'],
         ['s/kas', 'Kas & Keuangan', 'wallet', 'cash_session'],
         ['s/stok', 'Stok', 'box', 'stock_view'],

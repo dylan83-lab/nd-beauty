@@ -4,7 +4,7 @@ if (!$u) { header('Location: ' . base_url('login?next=' . rawurlencode(base_url(
 if (Auth::isStaff()) { header('Location: ' . base_url('s/')); exit; }
 $c = Customers::get((int)Auth::customerId());
 $m = $c['member'];
-$hist = DB::all("SELECT id, code, book_date, start_at, status FROM bookings WHERE customer_id=? AND status='done' ORDER BY start_at DESC LIMIT 20", [$c['id']]);
+$hist = DB::all("SELECT * FROM bookings WHERE customer_id=? AND status='done' ORDER BY start_at DESC LIMIT 20", [$c['id']]);
 $hist = Booking::attachItems(array_map(fn($b) => $b + ['customer_name' => $c['name']], $hist));
 $pts = DB::all('SELECT points, note, created_at FROM loyalty_moves WHERE customer_id=? ORDER BY id DESC LIMIT 10', [$c['id']]);
 $plans = DB::all('SELECT * FROM membership_plans WHERE active=1');
@@ -15,6 +15,7 @@ page_start(['title' => 'Akun', 'area' => 'customer', 'active' => 'akun']); ?>
   <div class="card"><h3>Profil</h3>
     <form id="pf" class="stack">
       <div><label class="f">Nama</label><input class="in" name="name" value="<?= e($c['name']) ?>" required></div>
+      <div><label class="f">Nama pengguna (untuk masuk, opsional)</label><input class="in" name="username" value="<?= e($u['username']) ?>" autocapitalize="none" spellcheck="false" maxlength="30"></div>
       <div><label class="f">Nomor HP</label><input class="in" value="<?= e($c['phone']) ?>" disabled></div>
       <div><label class="f">Email</label><input class="in" name="email" type="email" value="<?= e($c['email']) ?>"></div>
       <button class="btn sm">Simpan Profil</button>

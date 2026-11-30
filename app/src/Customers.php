@@ -18,17 +18,19 @@ final class Customers
     }
 
     /** Pendaftaran akun pelanggan. Jika nomor HP sudah ada sebagai pelanggan datang langsung, akun ditautkan ke data lama. */
-    public static function register(string $name, string $phone, ?string $email, string $password): int
+    public static function register(string $name, string $phone, ?string $email, string $password, ?string $username = null): int
     {
         $name = trim($name);
         $ph = normalize_phone($phone);
         $email = $email !== null && trim($email) !== '' ? mb_strtolower(trim($email)) : null;
         if ($name === '' || !$ph || strlen($ph) < 9) throw new UserError('Nama dan nomor HP yang valid wajib diisi.');
         if ($email !== null && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new UserError('Format email tidak valid.');
-        if (strlen($password) < 6) throw new UserError('Kata sandi minimal 6 karakter.');
-        return DB::tx(function () use ($name, $ph, $email, $password) {
+        Auth::checkPassword($password, 'pelanggan');
+        $username = Auth::cleanUsername($username);
+        return DB::tx(function () use ($name, $ph, $email, $password, $username) {
+            if ($username && DB::val('SELECT 1 FROM users WHERE username=?', [$username])) throw new UserError('Nama pengguna sudah dipakai. Pilih yang lain.');
             if (DB::val('SELECT 1 FROM users WHERE phone=?', [$ph]) || ($email && DB::val('SELECT 1 FROM users WHERE LOWER(email)=?', [$email]))) throw new UserError('Nomor HP atau email sudah terdaftar. Silakan masuk.');
-            $uid = DB::insert('users', ['name' => $name, 'email' => $email, 'phone' => $ph, 'pass_hash' => Auth::hash($password), 'role' => 'pelanggan', 'position' => '', 'active' => 1, 'created_at' => now()]);
+            $uid = DB::insert('users', ['name' => $name, 'username' => $username, 'email' => $email, 'phone' => $ph, 'pass_hash' => Auth::hash($password), 'role' => 'pelanggan', 'position' => '', 'active' => 1, 'created_at' => now()]);
             $c = DB::one('SELECT id, user_id FROM customers WHERE phone=?', [$ph]);
             if ($c && !$c['user_id']) {
                 DB::update('customers', ['user_id' => $uid], 'id=?', [$c['id']]);

@@ -40,12 +40,12 @@ final class Crud
                 'fields' => [['name', 'Nama akun', 'text', true], ['type', 'Jenis', 'select', true, ['cash' => 'Kas tunai', 'bank' => 'Bank / transfer', 'qris' => 'QRIS']], ['note', 'Keterangan (no. rekening, dll.)', 'text'], ['active', 'Aktif', 'check']]],
             'holidays' => ['title' => 'Hari Libur', 'table' => 'holidays', 'pk' => 'hdate', 'order' => 'hdate DESC', 'list' => ['hdate', 'note'],
                 'fields' => [['hdate', 'Tanggal', 'date', true], ['note', 'Keterangan', 'text']], 'deletable' => true],
-            'users' => ['title' => 'Pegawai & Hak Akses', 'table' => 'users', 'order' => "CASE role WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 WHEN 'kasir' THEN 3 WHEN 'terapis' THEN 4 ELSE 5 END, name", 'list' => ['name', 'role', 'email', 'phone', 'active'],
+            'users' => ['title' => 'Pegawai & Hak Akses', 'table' => 'users', 'order' => "CASE role WHEN 'admin' THEN 1 WHEN 'manager' THEN 2 WHEN 'kasir' THEN 3 WHEN 'terapis' THEN 4 ELSE 5 END, name", 'list' => ['name', 'role', 'username', 'phone', 'active'],
                 'where' => "role<>'pelanggan'",
                 'fields' => [
                     ['name', 'Nama', 'text', true], ['role', 'Peran / hak akses', 'select', true, ['admin' => 'Admin', 'manager' => 'Manager', 'kasir' => 'Kasir', 'terapis' => 'Terapis']],
-                    ['email', 'Email (untuk masuk)', 'text'], ['phone', 'No. HP (untuk masuk)', 'text'], ['position', 'Jabatan', 'text'],
-                    ['password', 'Kata sandi (kosongkan bila tidak diubah)', 'password'], ['skills', 'Layanan yang dikuasai (terapis)', 'multi'], ['active', 'Aktif', 'check'],
+                    ['username', 'Nama pengguna — untuk masuk', 'text'], ['phone', 'No. HP — bisa untuk masuk', 'text'], ['email', 'Email (opsional)', 'text'], ['position', 'Jabatan', 'text'],
+                    ['password', 'Kata sandi (min. 4, admin 6; kosongkan bila tidak diubah)', 'password'], ['skills', 'Layanan yang dikuasai (terapis)', 'multi'], ['active', 'Aktif', 'check'],
                 ]],
         ];
     }
@@ -53,7 +53,7 @@ final class Crud
     public static function list(string $e): array
     {
         $d = self::def($e);
-        $cols = $e === 'users' ? 'id,name,email,phone,role,position,active' : '*';
+        $cols = $e === 'users' ? 'id,name,username,email,phone,role,position,active' : '*';
         $sql = "SELECT $cols FROM {$d['table']}" . (isset($d['where']) ? ' WHERE ' . $d['where'] : '') . ' ORDER BY ' . $d['order'];
         $rows = DB::all($sql);
         if ($e === 'users') {
@@ -85,7 +85,7 @@ final class Crud
             $v = is_string($v) ? trim($v) : $v;
             if (($v === null || $v === '') && !in_array($type, ['time'], true)) {
                 if ($req) throw new UserError($label . ' wajib diisi.');
-                $v = in_array($type, ['number'], true) ? 0 : ($name === 'email' || $name === 'phone' ? null : '');
+                $v = in_array($type, ['number'], true) ? 0 : (in_array($name, ['username', 'email', 'phone'], true) ? null : '');
             }
             if ($type === 'number') { if (!is_numeric($v)) throw new UserError($label . ' harus berupa angka.'); $v = $name === 'min_stock' ? (float)$v : (int)$v; if ($v < 0) throw new UserError($label . ' tidak boleh negatif.'); }
             if ($type === 'time') { if ($v === null || $v === '') { if ($req) throw new UserError($label . ' wajib diisi.'); $v = null; } elseif (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', (string)$v)) throw new UserError($label . ' harus berformat JJ:MM.'); }
@@ -117,12 +117,12 @@ final class Crud
     private static function saveUser(array $in, array $row): string
     {
         $id = (int)($in['id'] ?? 0);
+        $row['username'] = Auth::cleanUsername($row['username'] ?? null);
         if (!empty($row['email'])) { $row['email'] = mb_strtolower($row['email']); if (!filter_var($row['email'], FILTER_VALIDATE_EMAIL)) throw new UserError('Format email tidak valid.'); }
         $row['phone'] = !empty($row['phone']) ? normalize_phone($row['phone']) : null;
-        if (empty($row['email']) && empty($row['phone'])) throw new UserError('Isi email atau nomor HP agar pegawai bisa masuk.');
+        if (empty($row['username']) && empty($row['email']) && empty($row['phone'])) throw new UserError('Isi nama pengguna agar pegawai bisa masuk.');
         $pw = (string)($in['password'] ?? '');
-        if (!$id && strlen($pw) < 6) throw new UserError('Kata sandi awal minimal 6 karakter.');
-        if ($pw !== '' && strlen($pw) < 6) throw new UserError('Kata sandi minimal 6 karakter.');
+        if (!$id || $pw !== '') Auth::checkPassword($pw, (string)$row['role']);
         if ($id === (int)Auth::id() && ($row['role'] !== 'admin' || !$row['active'])) throw new UserError('Anda tidak dapat menurunkan peran atau menonaktifkan akun Anda sendiri.');
         try {
             DB::tx(function () use (&$id, $row, $pw, $in) {
@@ -137,7 +137,7 @@ final class Crud
                 if (!DB::val("SELECT 1 FROM users WHERE role='admin' AND active=1")) throw new UserError('Harus ada minimal satu admin aktif.');
             });
         } catch (PDOException $ex) {
-            throw new UserError('Email atau nomor HP sudah dipakai pengguna lain.');
+            throw new UserError('Nama pengguna, email, atau nomor HP sudah dipakai pengguna lain.');
         }
         audit('crud.user', 'user', $id, $row['role']);
         rev_bump();

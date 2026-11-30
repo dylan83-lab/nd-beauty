@@ -16,16 +16,30 @@ Zona waktu **Asia/Jakarta (WIB)**, mata uang **Rupiah**, bahasa Indonesia.
 
 `app/config.local.php` (berisi password database) dibuat installer dan **tidak** masuk Git.
 
-## Masuk (akun contoh, bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`
-| Peran | Masuk dengan |
-|---|---|
-| Admin | email yang Anda isi saat pemasangan |
-| Manager | `manager@ndbeauty.id` |
-| Kasir | `kasir@ndbeauty.id` |
-| Terapis | `terapis1@ndbeauty.id` … `terapis3@ndbeauty.id` |
-| Pelanggan | `pelanggan@ndbeauty.id` / `081200000099` (atau daftar sendiri di `/app/daftar`) |
+## Masuk
+Cukup **nama pengguna** (3–30 karakter tanpa spasi, harus ada huruf), atau nomor HP; email lama tetap bisa dipakai. Admin mengatur nama pengguna & kata sandi di **Pengaturan → Pegawai & Akses** (kata sandi pegawai min. 4 karakter; admin & pelanggan min. 6). Delapan kali salah menahan akun 15 menit.
 
-**Ganti semua kata sandi contoh** di Pengaturan → Pegawai & Akses sebelum dipakai nyata.
+Saat versi ini pertama dibuka di instalasi lama, pegawai otomatis mendapat nama pengguna dari bagian depan emailnya (`kasir@ndbeauty.id` → `kasir`).
+
+Akun contoh (bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`:
+
+| Peran | Nama pengguna |
+|---|---|
+| Admin | yang Anda isi saat pemasangan |
+| Manager | `manager` |
+| Kasir | `kasir` |
+| Terapis | `terapis1` … `terapis3` |
+| Pelanggan | `pelanggan` (atau daftar sendiri di `/app/daftar`) |
+
+**Ganti semua kata sandi contoh** sebelum dipakai nyata.
+
+## Struk & printer thermal (VSC TM-58V, 58 mm)
+- Menu **Cetak Struk**: daftar transaksi lunas, pratinjau, cetak ulang, kirim WhatsApp. Isi struk diatur di **Pengaturan → Struk**.
+- Menu **Printer Thermal** (atur sekali per perangkat; wajib HTTPS). Coba berurutan:
+  1. **Bluetooth terpasang**: pasangkan printer di pengaturan Bluetooth HP/komputer, lalu *Pasangkan printer* (Chrome Android terbaru / Chrome-Edge desktop).
+  2. **Bluetooth langsung (BLE)**: bila printer mendukung BLE.
+  3. **Aplikasi RawBT** (Android) sebagai cadangan. Juga tersedia USB dan dialog cetak browser. iPhone hanya dialog cetak.
+- Cetak otomatis setelah pembayaran dapat dimatikan di menu yang sama.
 
 ## Yang harus diisi pemilik usaha pertama kali (Pengaturan, admin)
 1. **Lokasi Absensi**: tentukan pin di peta, radius 100 m, lalu centang verifikasi — absensi baru aktif setelah itu.

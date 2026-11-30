@@ -228,7 +228,9 @@
     },
     friendly(e) {
       const n = e && e.name;
-      if (n === 'NotFoundError') return 'Dibatalkan — tidak ada printer dipilih.';
+      if (n === 'NotFoundError') return this.transport === 'serial'
+        ? 'Tidak ada printer dipilih. Jika daftarnya kosong: pasangkan dulu printer di pengaturan Bluetooth perangkat, atau ganti jalur ke "Bluetooth langsung (BLE)" atau "Aplikasi RawBT" (Android).'
+        : 'Dibatalkan — tidak ada printer dipilih.';
       if (n === 'SecurityError' || n === 'NotAllowedError') return 'Ketuk tombol cetak sekali lagi untuk memilih printer.';
       if (n === 'NetworkError') return 'Printer tidak terjangkau. Pastikan menyala dan dekat, lalu coba lagi.';
       return (e && e.message) || String(e);

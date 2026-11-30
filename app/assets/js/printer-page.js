@@ -35,7 +35,10 @@ P.onchange = render;
 const sup = P.support(), ya = v => v ? 'ya' : 'tidak';
 $('#support').textContent = (sup.secure ? '' : 'Halaman ini belum memakai HTTPS, jadi Bluetooth/USB tidak tersedia. ') + `Dukungan browser ini — Bluetooth terpasang/serial: ${ya(sup.serial)}, Bluetooth BLE: ${ya(sup.ble)}, USB: ${ya(sup.usb)}. iPhone/iPad hanya bisa memakai dialog cetak.`;
 $('#autoPrint').checked = P.autoPrint; $('#autoDisc').checked = P.autoDisconnect;
-$('#transport').onchange = async e => { await P.disconnect(); P.setTransport(e.target.value); say(''); P.ready = P.restore(); render(); };
+$('#transport').onchange = async e => {
+  const baru = e.target.value; // baca lebih dulu: disconnect() memicu render() yang mengisi ulang pilihan lama
+  await P.disconnect(); P.setTransport(baru); say(''); P.ready = P.restore(); render();
+};
 $('#autoPrint').onchange = e => { P.setAutoPrint(e.target.checked); toast(e.target.checked ? 'Cetak otomatis aktif' : 'Cetak otomatis dimatikan', 'ok'); };
 $('#autoDisc').onchange = e => P.setAutoDisconnect(e.target.checked);
 $('#btnConnect').onclick = () => run(() => P.connect(), 'Printer terpasang. Tekan Tes cetak untuk mencoba.');

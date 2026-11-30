@@ -1,13 +1,19 @@
 /* Menu Printer Thermal: pilih jalur, pasangkan, tes cetak. */
 const GUIDE = {
-  serial: '<b>Android (Chrome terbaru):</b> nyalakan printer → buka Pengaturan Bluetooth HP → pasangkan printer (PIN bila diminta biasanya 0000 atau 1234) → kembali ke sini → <b>Pasangkan printer</b> → pilih printernya → <b>Tes cetak</b>.<br><b>Windows:</b> pasangkan dulu di Pengaturan Bluetooth, lalu pilih port printer yang muncul.',
+  serial: '<b>Android (Chrome terbaru):</b> nyalakan printer → buka Pengaturan Bluetooth HP → pasangkan printer (PIN bila diminta biasanya 0000 atau 1234) → kembali ke sini → <b>Pasangkan printer</b> → pilih printernya → <b>Tes cetak</b>.<br><b>MacBook (Chrome):</b> pasangkan di System Settings → Bluetooth, lalu tekan <b>Pasangkan printer</b> dan pilih <b>nama printer</b> (mis. RPP02N), <b>bukan</b> "Bluetooth-Incoming-Port".<br><b>Windows:</b> pasangkan dulu di Pengaturan Bluetooth, lalu pilih port printer yang muncul.',
   ble: 'Nyalakan printer, tekan <b>Pasangkan printer</b>, pilih nama printer. Jika printer tidak muncul atau gagal, pakai jalur <b>Bluetooth terpasang</b>. Setelah halaman dimuat ulang, browser bisa meminta Anda memilih printer lagi.',
   rawbt: 'Pasang aplikasi <b>RawBT</b> dari Play Store, buka aplikasinya, sambungkan ke printer Bluetooth di sana (ukuran kertas 58 mm). Lalu tekan <b>Tes cetak</b> di sini dan izinkan membuka RawBT.',
-  usb: 'Sambungkan kabel USB, tekan <b>Pasangkan printer</b>. Di Windows yang sudah memasang driver printer, jalur ini biasanya ditolak; pakai <b>Dialog cetak browser</b>.',
+  usb: 'Sambungkan kabel USB (di MacBook bisa dicoba langsung), tekan <b>Pasangkan printer</b>. Di Windows yang sudah memasang driver printer, jalur ini biasanya ditolak; pakai <b>Dialog cetak browser</b>.',
   browser: 'Struk dicetak lewat dialog cetak. Pilih printer 58 mm, ukuran kertas 58 mm, margin <b>Tidak ada</b>, dan matikan header/footer.',
 };
 const P = NDPrinter;
 const say = (m, k) => { const el = $('#pmsg'); el.textContent = m || ''; el.className = 'pmsg ' + (k || ''); };
+// Langkah lanjutan bila data terkirim tetapi printer diam.
+const SILENT = {
+  ble: 'Jika kertas tidak keluar: tekan "Coba saluran lain" lalu Tes cetak lagi. Jika semua saluran diam, ganti jalur ke "Bluetooth terpasang".',
+  serial: 'Jika kertas tidak keluar: tekan "Ganti printer" dan pilih entri bernama printer (bukan "Bluetooth-Incoming-Port"). Di Android bisa juga pakai jalur "Aplikasi RawBT".',
+  usb: 'Jika kertas tidak keluar, pakai "Dialog cetak browser".',
+};
 let test = null;
 
 function render() {
@@ -20,6 +26,8 @@ function render() {
   $('#btnForget').hidden = !(pair && has);
   $('#transport').value = t;
   $('#guide').innerHTML = GUIDE[t] || '';
+  $('#btnChannel').hidden = !(t === 'ble' && P._bleChars.length > 1);
+  $('#diag').textContent = P.diagnostics();
 }
 async function run(fn, ok) { say('Memproses…'); try { await fn(); say(ok, 'ok'); } catch (e) { say(P.friendly(e), 'bad'); } render(); }
 
@@ -33,7 +41,8 @@ $('#autoDisc').onchange = e => P.setAutoDisconnect(e.target.checked);
 $('#btnConnect').onclick = () => run(() => P.connect(), 'Printer terpasang. Tekan Tes cetak untuk mencoba.');
 $('#btnDisconnect').onclick = () => run(() => P.disconnect(), 'Sambungan diputus.');
 $('#btnForget').onclick = () => run(() => P.forget(), 'Printer dilepas. Tekan "Pasangkan printer" untuk memilih yang lain.');
-$('#btnTest').onclick = ev => busy(ev.target, async () => { if (test) await NDReceipt.print(test, say); render(); });
+$('#btnTest').onclick = ev => busy(ev.target, async () => { if (test && await NDReceipt.print(test, say) && SILENT[P.transport]) say('Data terkirim ke printer. ' + SILENT[P.transport], 'ok'); render(); });
+$('#btnChannel').onclick = () => { const n = P.nextChannel(); say('Memakai saluran ' + n + ' dari ' + P._bleChars.length + '. Tekan Tes cetak.', 'ok'); render(); };
 
 (async () => {
   try { test = (await api('receipt.test')).receipt; $('#paper').innerHTML = NDReceipt.paper(test.blocks); } catch (e) { fail(e); }

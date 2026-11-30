@@ -15,10 +15,11 @@ page_start(['title' => 'Printer Thermal', 'area' => 'staff', 'active' => 's/prin
           <option value="browser">Dialog cetak browser</option>
         </select></div>
       <div class="pstate"><span id="dot"></span><b id="stateText">Menyiapkan…</b></div>
-      <div class="row"><button class="btn sm" id="btnConnect">Pasangkan printer</button><button class="btn sm ghost" id="btnDisconnect" disabled>Putuskan</button><button class="btn sm ghost" id="btnForget" hidden>Ganti printer</button><button class="btn sm gold" id="btnTest">Tes cetak</button></div>
+      <div class="row"><button class="btn sm" id="btnConnect">Pasangkan printer</button><button class="btn sm ghost" id="btnDisconnect" disabled>Putuskan</button><button class="btn sm ghost" id="btnForget" hidden>Ganti printer</button><button class="btn sm gold" id="btnTest">Tes cetak</button><button class="btn sm ghost" id="btnChannel" hidden>Coba saluran lain</button></div>
       <div id="pmsg" class="pmsg" role="status"></div>
       <div class="note" id="guide"></div>
       <small class="mut" id="support"></small>
+      <details open><summary style="cursor:pointer;font-weight:500">Info teknis</summary><pre id="diag" class="diag"></pre></details>
     </div>
     <div class="card stack">
       <h3>Perilaku Cetak</h3>

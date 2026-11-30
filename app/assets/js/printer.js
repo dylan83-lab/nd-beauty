@@ -10,7 +10,9 @@
  */
 (function (w) {
   'use strict';
-  const BLE_SERVICES = ['000018f0-0000-1000-8000-00805f9b34fb', '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
+  const BLE_SERVICES = ['000018f0-0000-1000-8000-00805f9b34fb', '0000ff00-0000-1000-8000-00805f9b34fb', '0000ffe0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2', '49535343-fe7d-4ae5-8fa9-9fafd205e455'];
+  // Saluran tulis printer struk yang umum, urut dari yang paling mungkin.
+  const BLE_PREFER = ['00002af1', 'bef8d6c9', '49535343-8841', '0000ff02', '0000ffe1', '49535343-6daa'];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const b64ToBytes = b64 => Uint8Array.from(atob(b64), c => c.charCodeAt(0));
   const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -18,7 +20,7 @@
 
   const P = {
     transport: 'browser', autoPrint: true, autoDisconnect: true, onchange: null, ready: null,
-    _ble: null, _bleChar: null, _port: null, _usb: null, _usbEp: null, _usbIface: null, _busy: false,
+    lastSent: null, lastError: null, _ble: null, _bleChar: null, _bleChars: [], _port: null, _usb: null, _usbEp: null, _usbIface: null, _busy: false,
 
     load() {
       this.transport = store('nd.printer') || defaultTransport();
@@ -64,19 +66,41 @@
     deviceName() {
       if (this.transport === 'ble') return this._ble ? this._ble.name || 'Printer BLE' : null;
       if (this.transport === 'usb') return this._usb ? this._usb.productName || 'Printer USB' : null;
-      if (this.transport === 'serial') return this._port ? 'Printer Bluetooth / port serial' : null;
+      if (this.transport === 'serial') return this._port ? { bt: 'Port Bluetooth', usb: 'Port USB serial', lain: 'Port sistem (bukan Bluetooth?)' }[this.portKind()] : null;
       return null;
     },
+
+    /* Jenis port serial terpilih; 'lain' sering berarti salah pilih (mis. Bluetooth-Incoming-Port di Mac). */
+    portKind() { const i = this._port?.getInfo?.() || {}; return i.bluetoothServiceClassId ? 'bt' : i.usbVendorId ? 'usb' : 'lain'; },
 
     /* ---------- Bluetooth LE ---------- */
     _useBle(dev) { this._ble = dev; dev.addEventListener('gattserverdisconnected', () => { this._bleChar = null; this._notify(); }); },
     async _bleOpen() {
       const server = await this._ble.gatt.connect();
+      const found = [];
       for (const s of await server.getPrimaryServices())
         for (const c of await s.getCharacteristics())
-          if (c.properties.write || c.properties.writeWithoutResponse) { this._bleChar = c; this._notify(); return; }
-      this._ble.gatt.disconnect();
-      throw new Error('Printer ini tidak bisa dipakai lewat Bluetooth LE. Ganti jalur ke "Bluetooth terpasang" atau "RawBT".');
+          if (c.properties.write || c.properties.writeWithoutResponse) found.push(c);
+      if (!found.length) {
+        this._ble.gatt.disconnect();
+        throw new Error('Printer ini tidak bisa dipakai lewat Bluetooth LE. Ganti jalur ke "Bluetooth terpasang" atau "RawBT".');
+      }
+      const rank = c => { const i = BLE_PREFER.findIndex(p => c.uuid.startsWith(p)); return i < 0 ? BLE_PREFER.length : i; };
+      this._bleChars = found.sort((a, b) => rank(a) - rank(b));
+      this._bleChar = this._bleChars.find(c => c.uuid === this.activeChannel());
+      this._notify();
+    },
+    /* Saluran tulis yang dipakai (pilihan tersimpan, atau yang paling mungkin). */
+    activeChannel() { const saved = store('nd.ble.char'); return (this._bleChars.find(c => c.uuid === saved) || this._bleChars[0])?.uuid || null; },
+    /* Pindah ke saluran berikutnya bila printer tersambung tetapi diam. Mengembalikan nomor saluran. */
+    nextChannel() {
+      const list = this._bleChars;
+      if (!list.length) return null;
+      const i = (list.findIndex(c => c.uuid === this.activeChannel()) + 1) % list.length;
+      store('nd.ble.char', list[i].uuid);
+      if (this._bleChar) this._bleChar = list[i];
+      this._notify();
+      return i + 1;
     },
     async _connectBle() {
       if (!navigator.bluetooth) throw new Error('Browser ini tidak mendukung Bluetooth web. Gunakan Chrome.');
@@ -88,15 +112,11 @@
     async _writeBle(bytes) {
       if (!this._bleChar || !this._ble.gatt.connected) await this._bleOpen();
       const ch = this._bleChar;
-      let size = 100;
-      for (let i = 0; i < bytes.length;) {
-        const part = bytes.slice(i, i + size);
-        try {
-          if (ch.properties.writeWithoutResponse && ch.writeValueWithoutResponse) await ch.writeValueWithoutResponse(part);
-          else await ch.writeValue(part);
-          i += part.length;
-        } catch (e) { if (size > 20) { size = 20; continue; } throw e; } // MTU kecil: potongan 20 byte
-        await sleep(15);
+      // Tulis berbalas bila tersedia (data dipastikan diterima); potongan 20 byte aman untuk semua printer.
+      for (let i = 0; i < bytes.length; i += 20) {
+        const part = bytes.slice(i, i + 20);
+        if (ch.properties.write) await (ch.writeValueWithResponse ? ch.writeValueWithResponse(part) : ch.writeValue(part));
+        else { await ch.writeValueWithoutResponse(part); await sleep(15); }
       }
     },
 
@@ -116,8 +136,10 @@
     async _writeSerial(bytes) {
       await this._openSerial();
       const writer = this._port.writable.getWriter();
-      try { for (let i = 0; i < bytes.length; i += 512) await writer.write(bytes.slice(i, i + 512)); }
-      finally { writer.releaseLock(); }
+      try {
+        for (let i = 0; i < bytes.length; i += 512) await writer.write(bytes.slice(i, i + 512));
+        await writer.close(); // tunggu seluruh data benar-benar terkirim sebelum sambungan boleh ditutup
+      } finally { writer.releaseLock(); }
     },
 
     /* ---------- WebUSB ---------- */
@@ -170,7 +192,8 @@
     async forget() {
       await this.disconnect();
       for (const d of [this._ble, this._port, this._usb]) { try { await d?.forget?.(); } catch (e) { /* abaikan */ } }
-      store('nd.ble.id', 'none'); store('nd.serial', 'none');
+      store('nd.ble.id', 'none'); store('nd.serial', 'none'); store('nd.ble.char', '');
+      this._bleChars = []; this.lastSent = this.lastError = null;
       this._ble = this._port = this._usb = this._usbEp = this._usbIface = null;
       this._notify();
     },
@@ -178,6 +201,7 @@
     async print(source) {
       if (this._busy) throw new Error('Masih mencetak, tunggu sebentar.');
       this._busy = true;
+      this.lastSent = this.lastError = null;
       try {
         // Sambungkan dulu: dialog pemilihan printer harus muncul langsung dari ketukan pengguna.
         await this.ensureConnected();
@@ -188,8 +212,19 @@
         else if (this.transport === 'serial') await this._writeSerial(bytes);
         else if (this.transport === 'usb') await this._writeUsb(bytes);
         else throw new Error('Jalur cetak tidak dikenal. Atur di menu Printer Thermal.');
+        this.lastSent = { bytes: bytes.length, at: new Date().toLocaleTimeString('id-ID') };
         if (this.autoDisconnect) { await sleep(800 + Math.round(bytes.length / 2)); await this.disconnect(); } // beri waktu data sampai
-      } finally { this._busy = false; }
+      } catch (e) { this.lastError = (e && e.name ? e.name + ': ' : '') + ((e && e.message) || e); throw e; }
+      finally { this._busy = false; this._notify(); }
+    },
+    /* Ringkasan untuk ditangkap layar saat meminta bantuan. */
+    diagnostics() {
+      const out = ['Jalur   : ' + this.transport, 'Printer : ' + (this.deviceName() || '-')];
+      if (this.transport === 'ble') this._bleChars.forEach((c, i) => out.push((c.uuid === this.activeChannel() ? '> ' : '  ') + 'Saluran ' + (i + 1) + ': ' + c.uuid.slice(0, 13) + (c.properties.write ? ' (write)' : ' (tanpa balasan)')));
+      if (this.lastSent) out.push('Terkirim: ' + this.lastSent.bytes + ' byte, ' + this.lastSent.at);
+      if (this.lastError) out.push('Galat   : ' + this.lastError);
+      out.push('Browser : ' + ((navigator.userAgent.match(/(Edg|Chrome|Firefox|Version)\/[\d.]+/) || ['?'])[0]) + (/android\s[\d.]+/i.exec(navigator.userAgent) ? ', ' + /android\s[\d.]+/i.exec(navigator.userAgent)[0] : ''));
+      return out.join('\n');
     },
     friendly(e) {
       const n = e && e.name;

@@ -243,6 +243,7 @@ table.tbl{width:100%;border-collapse:collapse;font-size:.9rem}
 .pstate{display:flex;align-items:center;gap:8px}
 #dot{width:12px;height:12px;border-radius:50%;background:#aaa;display:inline-block;flex:none}#dot.on{background:var(--ok)}#dot.idle{background:var(--gold,#c9a24b)}
 #print-root{display:none}
+.diag{font:11.5px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;word-break:break-all;background:var(--sak-l);border-radius:10px;padding:10px;margin-top:8px}
 .login{max-width:430px;margin:24px auto}
 .pw{position:relative}
 

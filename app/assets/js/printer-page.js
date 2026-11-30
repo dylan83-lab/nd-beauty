@@ -1,6 +1,6 @@
 /* Menu Printer Thermal: pilih jalur, pasangkan, tes cetak. */
 const GUIDE = {
-  serial: '<b>Android (Chrome terbaru):</b> nyalakan printer → buka Pengaturan Bluetooth HP → pasangkan printer (PIN bila diminta biasanya 0000 atau 1234) → kembali ke sini → <b>Pasangkan printer</b> → pilih printernya → <b>Tes cetak</b>.<br><b>MacBook (Chrome):</b> pasangkan di System Settings → Bluetooth, lalu tekan <b>Pasangkan printer</b> dan pilih <b>nama printer</b> (mis. RPP02N), <b>bukan</b> "Bluetooth-Incoming-Port".<br><b>Windows:</b> pasangkan dulu di Pengaturan Bluetooth, lalu pilih port printer yang muncul.',
+  serial: '<b>Android (Chrome terbaru):</b> nyalakan printer → buka Pengaturan Bluetooth HP → pasangkan printer (PIN bila diminta biasanya 0000 atau 1234) → kembali ke sini → <b>Pasangkan printer</b> → pilih printernya → <b>Tes cetak</b>.<br><b>MacBook (Chrome atau Firefox):</b> pasangkan di System Settings → Bluetooth, tekan <b>Pasangkan printer</b>, lalu <b>ubah pilihan</b> dari "Bluetooth-Incoming-Port" ke <b>nama printer</b> (mis. RPP02N-AC25) sebelum menekan Izinkan.<br><b>Windows:</b> pasangkan dulu di Pengaturan Bluetooth, lalu pilih port printer yang muncul.',
   ble: 'Nyalakan printer, tekan <b>Pasangkan printer</b>, pilih nama printer. Jika printer tidak muncul atau gagal, pakai jalur <b>Bluetooth terpasang</b>. Setelah halaman dimuat ulang, browser bisa meminta Anda memilih printer lagi.',
   rawbt: 'Pasang aplikasi <b>RawBT</b> dari Play Store, buka aplikasinya, sambungkan ke printer Bluetooth di sana (ukuran kertas 58 mm). Lalu tekan <b>Tes cetak</b> di sini dan izinkan membuka RawBT.',
   usb: 'Sambungkan kabel USB (di MacBook bisa dicoba langsung), tekan <b>Pasangkan printer</b>. Di Windows yang sudah memasang driver printer, jalur ini biasanya ditolak; pakai <b>Dialog cetak browser</b>.',
@@ -11,7 +11,7 @@ const say = (m, k) => { const el = $('#pmsg'); el.textContent = m || ''; el.clas
 // Langkah lanjutan bila data terkirim tetapi printer diam.
 const SILENT = {
   ble: 'Jika kertas tidak keluar: tekan "Coba saluran lain" lalu Tes cetak lagi. Jika semua saluran diam, ganti jalur ke "Bluetooth terpasang".',
-  serial: 'Jika kertas tidak keluar: tekan "Ganti printer" dan pilih entri bernama printer (bukan "Bluetooth-Incoming-Port"). Di Android bisa juga pakai jalur "Aplikasi RawBT".',
+  serial: 'Jika kertas tidak keluar: tekan "Ganti printer", pasangkan lagi dan pilih nama printer (bukan "Bluetooth-Incoming-Port"). Bisa juga matikan opsi "Putuskan printer setelah mencetak". Di Android tersedia jalur "Aplikasi RawBT".',
   usb: 'Jika kertas tidak keluar, pakai "Dialog cetak browser".',
 };
 let test = null;

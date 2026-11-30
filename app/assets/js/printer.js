@@ -42,7 +42,9 @@
           if (dev) this._useBle(dev);
         } else if (this.transport === 'serial' && !this._port && navigator.serial?.getPorts) {
           const ports = await navigator.serial.getPorts();
-          if (ports.length && store('nd.serial') !== 'none') this._port = ports[ports.length - 1];
+          // Lebih dari satu port diizinkan dan tidak pasti mana printernya: jangan menebak (bisa jatuh ke Bluetooth-Incoming-Port).
+          const bt = ports.filter(p => p.getInfo?.().bluetoothServiceClassId);
+          if (store('nd.serial') !== 'none') this._port = ports.length === 1 ? ports[0] : bt.length === 1 ? bt[0] : null;
         } else if (this.transport === 'usb' && !this._usb && navigator.usb?.getDevices) {
           const devs = await navigator.usb.getDevices();
           if (devs.length) this._usb = devs[0];
@@ -66,11 +68,11 @@
     deviceName() {
       if (this.transport === 'ble') return this._ble ? this._ble.name || 'Printer BLE' : null;
       if (this.transport === 'usb') return this._usb ? this._usb.productName || 'Printer USB' : null;
-      if (this.transport === 'serial') return this._port ? { bt: 'Port Bluetooth', usb: 'Port USB serial', lain: 'Port sistem (bukan Bluetooth?)' }[this.portKind()] : null;
+      if (this.transport === 'serial') return this._port ? { bt: 'Port Bluetooth', usb: 'Port USB serial', lain: 'Port serial' }[this.portKind()] : null;
       return null;
     },
 
-    /* Jenis port serial terpilih; 'lain' sering berarti salah pilih (mis. Bluetooth-Incoming-Port di Mac). */
+    /* Jenis port serial terpilih ('lain' = browser tidak memberi tahu jenisnya). */
     portKind() { const i = this._port?.getInfo?.() || {}; return i.bluetoothServiceClassId ? 'bt' : i.usbVendorId ? 'usb' : 'lain'; },
 
     /* ---------- Bluetooth LE ---------- */
@@ -124,12 +126,14 @@
     async _connectSerial() {
       if (!navigator.serial) throw new Error('Browser ini belum mendukung jalur ini. Perbarui Chrome, atau pakai jalur "RawBT".');
       const port = await navigator.serial.requestPort();
-      await port.open({ baudRate: 9600 });
+      await this._open(port);
       this._port = port; store('nd.serial', 'ok');
     },
+    /* Buka port, lalu beri jeda agar sambungan Bluetooth benar-benar terbentuk sebelum data dikirim (terutama di macOS). */
+    async _open(port) { await port.open({ baudRate: 9600 }); await sleep(1500); },
     async _openSerial() {
       if (this._port.writable) return;
-      try { await this._port.open({ baudRate: 9600 }); }
+      try { await this._open(this._port); }
       catch (e) { throw new Error('Printer tidak dapat dibuka. Pastikan printer menyala, dekat, dan tidak sedang dipakai perangkat/aplikasi lain.'); }
       this._notify();
     },
@@ -191,6 +195,7 @@
     },
     async forget() {
       await this.disconnect();
+      if (this.transport === 'serial') { try { for (const p of await navigator.serial.getPorts()) await p.forget?.(); } catch (e) { /* abaikan */ } }
       for (const d of [this._ble, this._port, this._usb]) { try { await d?.forget?.(); } catch (e) { /* abaikan */ } }
       store('nd.ble.id', 'none'); store('nd.serial', 'none'); store('nd.ble.char', '');
       this._bleChars = []; this.lastSent = this.lastError = null;
@@ -213,7 +218,7 @@
         else if (this.transport === 'usb') await this._writeUsb(bytes);
         else throw new Error('Jalur cetak tidak dikenal. Atur di menu Printer Thermal.');
         this.lastSent = { bytes: bytes.length, at: new Date().toLocaleTimeString('id-ID') };
-        if (this.autoDisconnect) { await sleep(800 + Math.round(bytes.length / 2)); await this.disconnect(); } // beri waktu data sampai
+        if (this.autoDisconnect) { await sleep((this.transport === 'serial' ? 2500 : 800) + Math.round(bytes.length / 2)); await this.disconnect(); } // beri waktu data sampai
       } catch (e) { this.lastError = (e && e.name ? e.name + ': ' : '') + ((e && e.message) || e); throw e; }
       finally { this._busy = false; this._notify(); }
     },

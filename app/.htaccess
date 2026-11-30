@@ -4,6 +4,9 @@ DirectoryIndex index.php
 
 <IfModule mod_rewrite.c>
   RewriteEngine On
+  # Paksa HTTPS (aturan di .htaccess induk tidak berlaku di folder ini).
+  RewriteCond %{HTTPS} off
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
   # Lindungi folder internal
   RewriteRule ^(src|sql|storage|tools|tests)(/|$) - [F,L]
   RewriteRule ^config\.local\.php$ - [F,L]

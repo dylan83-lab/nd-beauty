@@ -13,7 +13,10 @@ DirectoryIndex index.html index.php
   ExpiresByType application/javascript "access plus 1 week"
 </IfModule>
 
-# Aktifkan setelah SSL (AutoSSL) terpasang di cPanel:
-# RewriteEngine On
-# RewriteCond %{HTTPS} off
-# RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# Paksa HTTPS (SSL/AutoSSL harus aktif). /.well-known dikecualikan agar perpanjangan sertifikat tetap jalan.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteCond %{HTTPS} off
+  RewriteCond %{REQUEST_URI} !^/\.well-known/
+  RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+</IfModule>

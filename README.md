@@ -12,7 +12,7 @@ Zona waktu **Asia/Jakarta (WIB)**, mata uang **Rupiah**, bahasa Indonesia.
 4. Di **File Manager** buat berkas kosong `public_html/app/storage/.allow-install`, lalu buka `https://ndbeauty.id/app/install.php`, isi data database dan akun admin. Berkas kunci itu terhapus otomatis setelah berhasil. (Alternatif: impor `app/sql/schema.mysql.sql` lewat phpMyAdmin.)
 5. **Cron Jobs** (tiap 10 menit) — menandai pelanggan tidak hadir & membersihkan data login:
    `*/10 * * * * /usr/local/bin/php $HOME/public_html/app/cron/maintenance.php`
-6. Aktifkan **AutoSSL** lalu hapus tanda `#` pada blok HTTPS di `.htaccess`.
+6. Aktifkan **AutoSSL**. Paksa HTTPS sudah aktif di `.htaccess` dan `app/.htaccess` (ubah di repo, bukan di server — deploy menimpa berkas server).
 
 `app/config.local.php` (berisi password database) dibuat installer dan **tidak** masuk Git.
 

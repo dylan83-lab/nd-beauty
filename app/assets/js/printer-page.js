@@ -1,0 +1,42 @@
+/* Menu Printer Thermal: pilih jalur, pasangkan, tes cetak. */
+const GUIDE = {
+  serial: '<b>Android (Chrome terbaru):</b> nyalakan printer → buka Pengaturan Bluetooth HP → pasangkan printer (PIN bila diminta biasanya 0000 atau 1234) → kembali ke sini → <b>Pasangkan printer</b> → pilih printernya → <b>Tes cetak</b>.<br><b>Windows:</b> pasangkan dulu di Pengaturan Bluetooth, lalu pilih port printer yang muncul.',
+  ble: 'Nyalakan printer, tekan <b>Pasangkan printer</b>, pilih nama printer. Jika printer tidak muncul atau gagal, pakai jalur <b>Bluetooth terpasang</b>. Setelah halaman dimuat ulang, browser bisa meminta Anda memilih printer lagi.',
+  rawbt: 'Pasang aplikasi <b>RawBT</b> dari Play Store, buka aplikasinya, sambungkan ke printer Bluetooth di sana (ukuran kertas 58 mm). Lalu tekan <b>Tes cetak</b> di sini dan izinkan membuka RawBT.',
+  usb: 'Sambungkan kabel USB, tekan <b>Pasangkan printer</b>. Di Windows yang sudah memasang driver printer, jalur ini biasanya ditolak; pakai <b>Dialog cetak browser</b>.',
+  browser: 'Struk dicetak lewat dialog cetak. Pilih printer 58 mm, ukuran kertas 58 mm, margin <b>Tidak ada</b>, dan matikan header/footer.',
+};
+const P = NDPrinter;
+const say = (m, k) => { const el = $('#pmsg'); el.textContent = m || ''; el.className = 'pmsg ' + (k || ''); };
+let test = null;
+
+function render() {
+  const t = P.transport, pair = ['serial', 'ble', 'usb'].includes(t), on = P.connected(), has = P.hasDevice();
+  $('#dot').className = on || t === 'rawbt' || t === 'browser' ? 'on' : has ? 'idle' : '';
+  $('#stateText').textContent = t === 'browser' ? 'Memakai dialog cetak browser' : t === 'rawbt' ? 'Dicetak lewat aplikasi RawBT'
+    : on ? 'Tersambung: ' + P.deviceName() : has ? 'Terpasang: ' + P.deviceName() + ' (tersambung saat mencetak)' : 'Belum ada printer terpasang';
+  $('#btnConnect').hidden = !pair; $('#btnConnect').disabled = has;
+  $('#btnDisconnect').hidden = !pair; $('#btnDisconnect').disabled = !on;
+  $('#btnForget').hidden = !(pair && has);
+  $('#transport').value = t;
+  $('#guide').innerHTML = GUIDE[t] || '';
+}
+async function run(fn, ok) { say('Memproses…'); try { await fn(); say(ok, 'ok'); } catch (e) { say(P.friendly(e), 'bad'); } render(); }
+
+P.onchange = render;
+const sup = P.support(), ya = v => v ? 'ya' : 'tidak';
+$('#support').textContent = (sup.secure ? '' : 'Halaman ini belum memakai HTTPS, jadi Bluetooth/USB tidak tersedia. ') + `Dukungan browser ini — Bluetooth terpasang/serial: ${ya(sup.serial)}, Bluetooth BLE: ${ya(sup.ble)}, USB: ${ya(sup.usb)}. iPhone/iPad hanya bisa memakai dialog cetak.`;
+$('#autoPrint').checked = P.autoPrint; $('#autoDisc').checked = P.autoDisconnect;
+$('#transport').onchange = async e => { await P.disconnect(); P.setTransport(e.target.value); say(''); P.ready = P.restore(); render(); };
+$('#autoPrint').onchange = e => { P.setAutoPrint(e.target.checked); toast(e.target.checked ? 'Cetak otomatis aktif' : 'Cetak otomatis dimatikan', 'ok'); };
+$('#autoDisc').onchange = e => P.setAutoDisconnect(e.target.checked);
+$('#btnConnect').onclick = () => run(() => P.connect(), 'Printer terpasang. Tekan Tes cetak untuk mencoba.');
+$('#btnDisconnect').onclick = () => run(() => P.disconnect(), 'Sambungan diputus.');
+$('#btnForget').onclick = () => run(() => P.forget(), 'Printer dilepas. Tekan "Pasangkan printer" untuk memilih yang lain.');
+$('#btnTest').onclick = ev => busy(ev.target, async () => { if (test) await NDReceipt.print(test, say); render(); });
+
+(async () => {
+  try { test = (await api('receipt.test')).receipt; $('#paper').innerHTML = NDReceipt.paper(test.blocks); } catch (e) { fail(e); }
+  await P.ready; render();
+})();
+render();

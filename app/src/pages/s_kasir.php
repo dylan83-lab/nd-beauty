@@ -11,4 +11,4 @@ page_start(['title' => 'Kasir', 'area' => 'staff', 'active' => 's/kasir']); ?>
   </div>
   <div class="pos-r" id="cart"><div class="card empty">Pilih reservasi dari antrean atau mulai transaksi baru.</div></div>
 </div>
-<?php page_end(['area' => 'staff', 'scripts' => ['pos.js'], 'inline' => 'const PRE_BOOKING=' . (int)($_GET['booking'] ?? 0) . ', CAN_APPROVE=' . json_encode(Auth::can('refund_approve')) . ';']); ?>
+<?php page_end(['area' => 'staff', 'scripts' => ['printer.js', 'receipt.js', 'pos.js'], 'inline' => 'const PRE_BOOKING=' . (int)($_GET['booking'] ?? 0) . ', CAN_APPROVE=' . json_encode(Auth::can('refund_approve')) . ';']); ?>

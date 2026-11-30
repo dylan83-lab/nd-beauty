@@ -32,5 +32,5 @@ function app_boot(bool $needDb = true): void
     }
     // Jam simulasi untuk pengujian lokal saja (config.local.php: 'fake_now' => '13:00'). Jangan dipakai di produksi.
     if (!empty($cfg['fake_now']) && !isset($GLOBALS['__now'])) $GLOBALS['__now'] = date('Y-m-d') . ' ' . $cfg['fake_now'] . ':00';
-    if ($needDb) DB::connect($cfg);
+    if ($needDb) { DB::connect($cfg); Setup::migrate(); }
 }

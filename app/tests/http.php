@@ -95,5 +95,29 @@ foreach (['xlsx' => 'PK', 'pdf' => '%PDF'] as $fmt => $magic) {
 t($c === 405, 'metode HTTP salah ditolak (405)');
 [$c, $j] = $a->req('POST', '/api/crud.save', ['e' => 'users', 'data' => ['id' => 1, 'name' => 'Admin ND', 'role' => 'kasir', 'email' => 'admin@ndbeauty.id', 'active' => 1]]); t($c === 422, 'admin tidak bisa menurunkan perannya sendiri');
 
+echo "== Nama pengguna ==\n";
+foreach (['kasir', 'KASIR', '081200000003', '+62 812-0000-0003', 'kasir@ndbeauty.id'] as $ident) { $x = new Client($BASE); [$c, $j] = $x->login($ident); t($c === 200 && $j['user']['role'] === 'kasir', "masuk dengan \"$ident\""); }
+$uname = 'uji' . random_int(1000, 9999);
+[$c] = $a->req('POST', '/api/crud.save', ['e' => 'users', 'data' => ['name' => 'Uji Nama', 'role' => 'kasir', 'username' => $uname, 'password' => 'abcd', 'active' => 1]]); t($c === 200, 'admin membuat pegawai tanpa email');
+$x = new Client($BASE); [$c] = $x->login($uname, 'abcd'); t($c === 200, 'pegawai baru masuk dengan sandi pendek');
+$hp = '08' . random_int(1000000000, 1999999999);
+$x = new Client($BASE); $x->csrfFromPage(); [$c] = $x->req('POST', '/api/auth.register', ['name' => 'Tamu Uji', 'phone' => $hp, 'username' => 't' . $uname, 'password' => 'rahasia1']); t($c === 200, 'pelanggan daftar dengan nama pengguna');
+$x = new Client($BASE); [$c] = $x->login('t' . $uname, 'rahasia1'); t($c === 200, 'pelanggan masuk dengan nama pengguna');
+
+echo "== Struk & printer ==\n";
+foreach (['receipt.list', 'receipt.test', 'receipt.get?id=1'] as $ep) { [$c] = $t->req('GET', '/api/' . $ep); t($c === 403, "terapis tidak boleh /$ep"); [$c] = $p->req('GET', '/api/' . $ep); t($c === 403, "pelanggan tidak boleh /$ep"); }
+[$c, $j] = $k->req('GET', '/api/receipt.test'); t($c === 200 && str_starts_with(base64_decode($j['receipt']['data']), "\x1B@"), 'kasir mengambil data tes cetak ESC/POS');
+[$c, $j] = $k->req('GET', '/api/receipt.list'); t($c === 200 && is_array($j['rows']), 'kasir melihat daftar struk');
+[$c] = $k->req('GET', '/api/receipt.get?no=TIDAK-ADA'); t($c === 422, 'struk tak dikenal ditolak');
+[$c] = $k->req('GET', '/api/receipt.sample'); t($c === 403, 'pratinjau pengaturan struk khusus admin');
+[$c, $j] = $a->req('GET', '/api/receipt.sample'); t($c === 200 && count($j['receipt']['blocks']) > 15, 'admin melihat pratinjau struk');
+foreach (['/s/struk', '/s/printer', '/s/kasir', '/s/'] as $pg) { [$c, $j] = $k->page($pg); t($c === 200 && !preg_match('/(Warning|Fatal error|Notice|Deprecated):/', $j['_raw'] ?? ''), "halaman kasir $pg tampil"); }
+foreach (['/s/struk', '/s/printer'] as $pg) { [$c] = $t->page($pg); t($c === 403, "terapis tidak boleh membuka $pg"); }
+
+echo "== Pembatasan percobaan masuk ==\n";
+$x = new Client($BASE); for ($i = 0; $i < 8; $i++) $x->login($uname, 'salah');
+[$c, $j] = $x->login('uji-lain-' . $uname, 'abcd'); t($c === 422, 'akun lain tetap diproses');
+[$c, $j] = $x->login($uname, 'abcd'); t($c === 422 && str_contains($j['error'], 'Terlalu banyak'), '8 kali salah → akun ditahan 15 menit');
+
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

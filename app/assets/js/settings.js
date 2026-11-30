@@ -1,8 +1,8 @@
 /* Pengaturan admin: profil usaha, lokasi absensi (peta), layanan & tarif, promo, membership, pegawai, shift, kursi/ruang, hari libur, akun kas, produk. */
-const TABS = [['usaha', 'Profil & Jam'], ['lokasi', 'Lokasi Absensi'], ['services', 'Layanan & Tarif'], ['promo', 'Promo'], ['plans', 'Membership'], ['users', 'Pegawai & Akses'], ['shifts', 'Shift'], ['resources', 'Kursi & Ruang'], ['holidays', 'Hari Libur'], ['accounts', 'Akun Kas'], ['products', 'Produk & Bahan']];
+const TABS = [['usaha', 'Profil & Jam'], ['struk', 'Struk'], ['lokasi', 'Lokasi Absensi'], ['services', 'Layanan & Tarif'], ['promo', 'Promo'], ['plans', 'Membership'], ['users', 'Pegawai & Akses'], ['shifts', 'Shift'], ['resources', 'Kursi & Ruang'], ['holidays', 'Hari Libur'], ['accounts', 'Akun Kas'], ['products', 'Produk & Bahan']];
 let CUR = location.hash.slice(1) || 'usaha';
 function drawTabs() { $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === CUR ? 'on' : ''}">${l}</button>`).join(''); $$('#tabs button').forEach(b => b.onclick = () => { CUR = b.dataset.t; location.hash = CUR; show(); }); }
-async function show() { drawTabs(); const p = $('#panel'); p.innerHTML = '<div class="empty">Memuat…</div>'; try { const f = ({ usaha, lokasi, promo })[CUR]; if (f) await f(p); else await crud(p, CUR); } catch (e) { fail(e); } }
+async function show() { drawTabs(); const p = $('#panel'); p.innerHTML = '<div class="empty">Memuat…</div>'; try { const f = ({ usaha, struk, lokasi, promo })[CUR]; if (f) await f(p); else await crud(p, CUR); } catch (e) { fail(e); } }
 
 // ---------- Profil & jam ----------
 async function usaha(p) {
@@ -10,7 +10,7 @@ async function usaha(p) {
   const days = (s.open_days || '').split(',');
   const F = (k, l, t = 'text', extra = '') => `<div><label class="f">${l}</label><input class="in" data-k="${k}" type="${t}" value="${esc(s[k] || '')}" ${extra}></div>`;
   p.innerHTML = `<div class="grid g2"><div class="card stack"><h3>Profil Usaha</h3>${F('biz_name', 'Nama usaha')}${F('biz_tagline', 'Slogan')}<div><label class="f">Alamat</label><textarea class="in" data-k="biz_address">${esc(s.biz_address)}</textarea></div>${F('biz_wa', 'WhatsApp (08…)')}
-      <div><label class="f">Cara booking (satu langkah per baris)</label><textarea class="in" data-k="howto" style="min-height:130px">${esc(s.howto)}</textarea></div>${F('receipt_footer', 'Teks kaki struk')}</div>
+      <div><label class="f">Cara booking (satu langkah per baris)</label><textarea class="in" data-k="howto" style="min-height:130px">${esc(s.howto)}</textarea></div></div>
     <div class="card stack"><h3>Jam Operasional & Aturan</h3><div class="form-grid">${F('open_time', 'Jam buka', 'time')}${F('close_time', 'Jam tutup', 'time')}</div>
       <div><label class="f">Hari buka</label><div class="row">${[1, 2, 3, 4, 5, 6, 7].map(d => `<label class="chk"><input type="checkbox" data-day="${d}" ${days.includes(String(d)) ? 'checked' : ''}> ${['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'][d - 1]}</label>`).join('')}</div></div>
       <div class="form-grid">${F('slot_step', 'Langkah slot booking (menit)', 'number')}${F('arrive_before', 'Hadir sebelum jadwal (menit)', 'number')}${F('cancel_min_hours', 'Batas batal/ubah online (jam sebelum)', 'number')}${F('noshow_grace', 'Tandai tidak hadir setelah (menit)', 'number')}${F('max_advance_days', 'Booking maksimal (hari ke depan)', 'number')}${F('manual_disc_max_pct', 'Batas potongan manual kasir (%)', 'number')}${F('point_value', '1 poin bernilai (Rp)', 'number')}</div>
@@ -21,6 +21,26 @@ async function usaha(p) {
     d.open_days = $$('[data-day]:checked', p).map(i => i.dataset.day).join(','); d.therapist_choose = $('#tc').checked ? '1' : '0';
     try { await api('settings.save', { s: d }); toast('Pengaturan disimpan', 'ok'); } catch (e) { $('#e').textContent = e.message; }
   });
+}
+
+// ---------- Struk ----------
+async function struk(p) {
+  const { s } = await api('settings.get');
+  const F = (k, l, ph = '') => `<div><label class="f">${l}</label><input class="in" data-k="${k}" value="${esc(s[k] || '')}" placeholder="${esc(ph)}"></div>`;
+  const A = (k, l, ph = '') => `<div><label class="f">${l}</label><textarea class="in" data-k="${k}" placeholder="${esc(ph)}">${esc(s[k] || '')}</textarea></div>`;
+  p.innerHTML = `<div class="grid g2"><div class="card stack"><h3>Isi Struk (58 mm)</h3>
+      ${F('receipt_title', 'Judul besar', 'kosong = nama usaha')}${A('receipt_address', 'Alamat di struk', 'kosong = alamat usaha')}${A('receipt_social', 'Media sosial (satu per baris)', 'IG: @namaakun')}
+      ${A('receipt_note', 'Catatan / ketentuan', 'mis. Produk yang sudah dibeli tidak dapat ditukar.')}${A('receipt_footer', 'Ucapan penutup')}
+      <label class="chk"><input type="checkbox" id="sp" ${s.receipt_show_points === '0' ? '' : 'checked'}> Tampilkan info member & poin</label>
+      <small class="mut">Slogan dan nomor WhatsApp diambil dari tab Profil & Jam.</small>
+      <button class="btn" id="save">Simpan & Perbarui Pratinjau</button><div class="err" id="e"></div></div>
+    <div class="card stack"><h3>Pratinjau (data contoh)</h3><div id="paper"></div></div></div>`;
+  const preview = async () => { const r = (await api('receipt.sample')).receipt; $('#paper').innerHTML = NDReceipt.paper(r.blocks); };
+  $('#save').onclick = ev => busy(ev.target, async () => {
+    const d = {}; $$('[data-k]', p).forEach(i => d[i.dataset.k] = i.value); d.receipt_show_points = $('#sp').checked ? '1' : '0';
+    try { await api('settings.save', { s: d }); await preview(); toast('Pengaturan struk disimpan', 'ok'); } catch (e) { $('#e').textContent = e.message; }
+  });
+  await preview();
 }
 
 // ---------- Lokasi absensi (peta) ----------

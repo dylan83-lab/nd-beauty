@@ -14,9 +14,11 @@ if ($role === 'terapis') {
 }
 if ($role === 'kasir') {
     page_start(['title' => 'Beranda Kasir', 'area' => 'staff', 'active' => 's/']); ?>
-<div class="grid g4" style="margin-bottom:16px">
+<div class="grid g3" style="margin-bottom:16px">
   <a class="card" href="<?= e(base_url('s/kasir')) ?>" style="text-align:center"><?= icon('cart', 32) ?><br><b>Kasir</b><br><small>Terima pembayaran</small></a>
   <a class="card" href="<?= e(base_url('s/antrean')) ?>" style="text-align:center"><?= icon('list', 32) ?><br><b>Antrean Hari Ini</b><br><small>Check-in & booking baru</small></a>
+  <a class="card" href="<?= e(base_url('s/struk')) ?>" style="text-align:center"><?= icon('print', 32) ?><br><b>Cetak Struk</b><br><small>Cetak ulang & WhatsApp</small></a>
+  <a class="card" href="<?= e(base_url('s/printer')) ?>" style="text-align:center"><?= icon('bt', 32) ?><br><b>Printer Thermal</b><br><small>Bluetooth 58 mm</small></a>
   <a class="card" href="<?= e(base_url('s/kas')) ?>" style="text-align:center"><?= icon('wallet', 32) ?><br><b>Buka / Tutup Kas</b><br><small id="kasState">…</small></a>
   <a class="card" href="<?= e(base_url('s/absensi')) ?>" style="text-align:center"><?= icon('pin', 32) ?><br><b>Absensi</b><br><small>Masuk / pulang</small></a>
 </div>

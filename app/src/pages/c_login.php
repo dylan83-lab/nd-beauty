@@ -5,16 +5,17 @@ if (Auth::user()) { header('Location: ' . base_url(Auth::isStaff() ? 's/' : ''))
 page_start(['title' => $reg ? 'Daftar' : 'Masuk', 'area' => 'customer', 'active' => 'akun']); ?>
 <div class="login card">
   <h2><?= $reg ? 'Buat Akun Pelanggan' : 'Masuk' ?></h2>
-  <p class="mut" style="margin:6px 0 14px"><?= $reg ? 'Untuk memesan jadwal dan melihat riwayat kunjungan.' : 'Masuk dengan email atau nomor HP. Pegawai juga masuk dari sini.' ?></p>
+  <p class="mut" style="margin:6px 0 14px"><?= $reg ? 'Untuk memesan jadwal dan melihat riwayat kunjungan.' : 'Masuk dengan nama pengguna atau nomor HP. Pegawai juga masuk dari sini.' ?></p>
   <form id="f" class="stack" autocomplete="on">
     <?php if ($reg): ?>
       <div><label class="f">Nama lengkap</label><input class="in" name="name" required autocomplete="name"></div>
       <div><label class="f">Nomor HP / WhatsApp</label><input class="in" name="phone" inputmode="tel" required autocomplete="tel" placeholder="08xxxxxxxxxx"></div>
+      <div><label class="f">Nama pengguna (opsional)</label><input class="in" name="username" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="mis. dewi88"></div>
       <div><label class="f">Email (opsional)</label><input class="in" name="email" type="email" autocomplete="email"></div>
     <?php else: ?>
-      <div><label class="f">Email atau nomor HP</label><input class="in" name="ident" required autocomplete="username"></div>
+      <div><label class="f">Nama pengguna atau nomor HP</label><input class="in" name="ident" required autocomplete="username" autocapitalize="none" spellcheck="false"></div>
     <?php endif; ?>
-    <div><label class="f">Kata sandi</label><input class="in" name="password" type="password" required minlength="6" autocomplete="<?= $reg ? 'new-password' : 'current-password' ?>"></div>
+    <div><label class="f">Kata sandi</label><input class="in" name="password" type="password" required <?= $reg ? 'minlength="6"' : '' ?> autocomplete="<?= $reg ? 'new-password' : 'current-password' ?>"></div>
     <div class="err" id="err" role="alert"></div>
     <button class="btn block" id="go"><?= $reg ? 'Daftar' : 'Masuk' ?></button>
   </form>

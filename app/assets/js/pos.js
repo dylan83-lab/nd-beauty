@@ -1,11 +1,13 @@
 /* Kasir dua panel: kiri = pelanggan/antrean/layanan/produk; kanan = rincian, potongan, total, bayar. Di HP menjadi langkah berurutan. */
 const P = { sale: null, cat: null, tab: 'q', method: 'cash', idem: null, cash: null, queue: [] };
 
+const PRINTER_LINK = () => `<a class="btn sm ghost" href="${url('s/printer')}" target="_blank">🖨 Printer</a><a class="btn sm ghost" href="${url('s/struk')}" target="_blank">Daftar Struk</a>`;
+
 async function loadCash() {
   try { P.cash = (await api('cash.status')).session; } catch (e) { return fail(e); }
   const c = P.cash, el = $('#cashbar');
-  el.innerHTML = c ? `<span>🟢 <b>Kas terbuka</b> sejak ${esc(c.opened_at.slice(11, 16))} · kas awal ${rp(c.opening_cash)} · tunai diharapkan <b>${rp(c.expected_calc)}</b> · ${c.sales_count} transaksi</span><button class="btn sm ghost" id="closeCash">Tutup Kas</button>`
-    : `<span>🔴 <b>Kas belum dibuka.</b> Buka kas untuk menerima pembayaran.</span><button class="btn sm" id="openCash">Buka Kas</button>`;
+  el.innerHTML = c ? `<span>🟢 <b>Kas terbuka</b> sejak ${esc(c.opened_at.slice(11, 16))} · kas awal ${rp(c.opening_cash)} · tunai diharapkan <b>${rp(c.expected_calc)}</b> · ${c.sales_count} transaksi</span><span class="row">${PRINTER_LINK()}<button class="btn sm ghost" id="closeCash">Tutup Kas</button></span>`
+    : `<span>🔴 <b>Kas belum dibuka.</b> Buka kas untuk menerima pembayaran.</span><span class="row">${PRINTER_LINK()}<button class="btn sm" id="openCash">Buka Kas</button></span>`;
   $('#openCash')?.addEventListener('click', openCashDlg); $('#closeCash')?.addEventListener('click', closeCashDlg);
 }
 function openCashDlg() {
@@ -131,25 +133,33 @@ async function pay() {
   const s = P.sale, err = $('#perr'); err.textContent = '';
   const body = { id: s.id, method: P.method, idem_key: P.idem };
   if (P.method === 'cash') body.received = +$('#recv').value; else { body.confirmed = $('#conf').checked; body.reference = $('#pref').value; if ($('#acc')) body.account_id = +$('#acc').value; }
-  try { const r = await api('pos.pay', body); P.sale = r.sale; toast(r.sale.already ? 'Transaksi sudah lunas' : 'Pembayaran berhasil', 'ok'); renderCart(); loadCash(); loadQueue(); }
+  try { const r = await api('pos.pay', body); P.sale = r.sale; if (!r.sale.already && NDPrinter.autoPrint) P.autoPrintId = r.sale.id; toast(r.sale.already ? 'Transaksi sudah lunas' : 'Pembayaran berhasil', 'ok'); renderCart(); loadCash(); loadQueue(); }
   catch (e) { err.textContent = e.message; if (e.network) err.textContent += ' (Aman dicoba lagi: pembayaran tidak akan ganda.)'; }
 }
 
 function renderReceipt(s) {
   const el = $('#cart');
-  const wa = s.customer?.phone ? 'https://wa.me/' + s.customer.phone.replace(/^0/, '62') + '?text=' + encodeURIComponent(`Terima kasih telah berkunjung ke ND Japanese Head Spa.\nStruk ${s.receipt_no}\nTotal ${rp(s.total)}\nLihat: ${location.origin}${url('s/struk/' + s.receipt_no)}`) : '';
   el.innerHTML = `<div class="card stack"><div class="note ok" style="text-align:center"><b>✔ Pembayaran Lunas</b>${s.change_amt ? '<br>Kembalian ' + rp(s.change_amt) : ''}</div>
-    <div class="receipt">${receiptHtml(s)}</div>
-    <div class="row"><button class="btn" onclick="window.print()">Cetak Struk</button>${wa ? `<a class="btn ok" target="_blank" rel="noopener" href="${wa}">Kirim WhatsApp</a>` : ''}<button class="btn ghost" id="newSale">Transaksi Baru</button></div></div>`;
+    <div class="row"><button class="btn gold" id="prBtn" disabled>🖨 Cetak Struk</button><a class="btn ok" id="waBtn" target="_blank" rel="noopener" hidden>Kirim WhatsApp</a><button class="btn ghost" id="newSale">Transaksi Baru</button></div>
+    <div id="pmsg" class="pmsg" role="status"></div><div id="paper"><div class="empty">Menyiapkan struk…</div></div></div>`;
   $('#newSale').onclick = () => { P.sale = null; renderCart(); P.tab = 'q'; drawBody(); step(1); };
+  showReceipt(s.id);
 }
-function receiptHtml(s) {
-  return `<div class="c"><b>ND JAPANESE HEAD SPA</b><br>Perumahan Surya Praja Permai Blok C7 No.13<br>Cibinong, Bogor · WA 0851-9674-1600</div><hr>
-  <div class="r"><span>${esc(s.receipt_no)}</span><span>${esc(s.paid_at.slice(0, 16))}</span></div><div>Kasir: ${esc(s.cashier_name || '')}${s.customer ? '<br>Pelanggan: ' + esc(s.customer.name) : ''}</div><hr>
-  ${s.items.map(i => `<div>${esc(i.name)}</div><div class="r"><span>${i.qty} x ${rp(i.price)}</span><span>${rp(i.price * i.qty)}</span></div>`).join('')}<hr>
-  <div class="r"><span>Subtotal</span><span>${rp(s.subtotal)}</span></div>${s.disc_member ? `<div class="r"><span>Diskon member</span><span>-${rp(s.disc_member)}</span></div>` : ''}${s.disc_manual ? `<div class="r"><span>Potongan</span><span>-${rp(s.disc_manual)}</span></div>` : ''}${s.disc_points ? `<div class="r"><span>Tukar poin</span><span>-${rp(s.disc_points)}</span></div>` : ''}
-  <div class="r"><b>TOTAL</b><b>${rp(s.total)}</b></div><div class="r"><span>${esc(s.method_label)}</span><span>${s.cash_received ? rp(s.cash_received) : ''}</span></div>${s.change_amt ? `<div class="r"><span>Kembali</span><span>${rp(s.change_amt)}</span></div>` : ''}
-  ${s.points_earned ? `<div>Poin didapat: +${s.points_earned}</div>` : ''}<hr><div class="c">Terima kasih<br>Relax • Revitalize • Rebalance</div>`;
+const printSay = (m, k) => { const e = $('#pmsg'); if (e) { e.textContent = m || ''; e.className = 'pmsg ' + (k || ''); } };
+async function showReceipt(id) {
+  let r;
+  try { r = await NDReceipt.get({ id }); }
+  catch (e) { printSay(e.message, 'bad'); return; }
+  if (!P.sale || P.sale.id !== id || !$('#paper')) return;
+  $('#paper').innerHTML = NDReceipt.paper(r.blocks);
+  const b = $('#prBtn'); b.disabled = false; b.onclick = () => busy(b, () => NDReceipt.print(r, printSay));
+  const wa = $('#waBtn'); wa.href = NDReceipt.waLink(r); wa.hidden = false;
+  if (P.autoPrintId !== id) return;
+  P.autoPrintId = null;
+  await NDPrinter.ready;
+  if (NDPrinter.transport === 'browser') return;
+  if (NDPrinter.hasDevice()) busy(b, () => NDReceipt.print(r, printSay));
+  else printSay('Ketuk "Cetak Struk" untuk memilih printer. Berikutnya struk tercetak otomatis.');
 }
 
 // ---- Refund / koreksi ----

@@ -104,7 +104,7 @@ function api_routes(): array
         return ['user' => ['name' => $u['name'], 'role' => $u['role']], 'redirect' => in_array($u['role'], Auth::STAFF, true) ? base_url('s/') : base_url('')];
     }];
     $R['auth.register'] = ['POST', null, function ($in) {
-        Customers::register((string)($in['name'] ?? ''), (string)($in['phone'] ?? ''), $in['email'] ?? null, (string)($in['password'] ?? ''));
+        Customers::register((string)($in['name'] ?? ''), (string)($in['phone'] ?? ''), $in['email'] ?? null, (string)($in['password'] ?? ''), $in['username'] ?? null);
         $u = Auth::login((string)$in['phone'], (string)$in['password']);
         return ['user' => ['name' => $u['name'], 'role' => $u['role']]];
     }];
@@ -139,15 +139,17 @@ function api_routes(): array
         if ($name === '') throw new UserError('Nama wajib diisi.');
         $email = trim((string)($in['email'] ?? '')) ?: null;
         if ($email && !filter_var($email, FILTER_VALIDATE_EMAIL)) throw new UserError('Format email tidak valid.');
-        try { DB::update('users', ['name' => $name, 'email' => $email ? mb_strtolower($email) : null], 'id=?', [Auth::id()]); }
-        catch (PDOException $e) { throw new UserError('Email sudah dipakai akun lain.'); }
+        $set = ['name' => $name, 'email' => $email ? mb_strtolower($email) : null];
+        if (array_key_exists('username', $in)) $set['username'] = Auth::cleanUsername($in['username']);
+        try { DB::update('users', $set, 'id=?', [Auth::id()]); }
+        catch (PDOException $e) { throw new UserError('Nama pengguna atau email sudah dipakai akun lain.'); }
         DB::update('customers', ['name' => $name, 'email' => $email], 'user_id=?', [Auth::id()]);
         return [];
     }];
     $R['me.password'] = ['POST', 'any', function ($in) {
         $u = DB::one('SELECT pass_hash FROM users WHERE id=?', [Auth::id()]);
         if (!password_verify((string)($in['old'] ?? ''), $u['pass_hash'])) throw new UserError('Kata sandi lama salah.');
-        if (strlen((string)($in['new'] ?? '')) < 6) throw new UserError('Kata sandi baru minimal 6 karakter.');
+        Auth::checkPassword((string)($in['new'] ?? ''), (string)Auth::role());
         DB::update('users', ['pass_hash' => Auth::hash((string)$in['new'])], 'id=?', [Auth::id()]);
         return [];
     }];
@@ -316,6 +318,30 @@ function api_routes(): array
     }];
     $R['pos.refund_process'] = ['POST', 'refund_approve', fn($in) => Pos::processRequest((int)$in['id'], !empty($in['approve']), (string)($in['note'] ?? ''), (int)Auth::id())];
 
+    // ---------------- Struk & cetak ----------------
+    $R['receipt.list'] = ['GET', 'receipt', function ($in, $q) {
+        $term = trim((string)($q['q'] ?? ''));
+        $sql = 'SELECT s.id, s.receipt_no, s.total, s.status, s.method, s.paid_at, c.name AS customer_name FROM sales s LEFT JOIN customers c ON c.id=s.customer_id WHERE s.paid_at IS NOT NULL';
+        if ($term !== '') { // pencarian mencakup semua tanggal
+            $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $term) . '%';
+            $rows = DB::all($sql . " AND (s.receipt_no LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!') ORDER BY s.id DESC LIMIT 50", [$like, $like]);
+        } else {
+            $d = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($q['date'] ?? '')) ? $q['date'] : today();
+            $rows = DB::all($sql . ' AND s.paid_at >= ? AND s.paid_at <= ? ORDER BY s.paid_at DESC, s.id DESC LIMIT 300', [$d . ' 00:00:00', $d . ' 23:59:59']);
+        }
+        $label = ['paid' => 'Lunas', 'partial' => 'Refund sebagian', 'refunded' => 'Direfund'];
+        foreach ($rows as &$r) { $r['method_label'] = Pos::METHODS[$r['method'] ?? ''] ?? ''; $r['status_label'] = $label[$r['status']] ?? $r['status']; }
+        return ['rows' => $rows];
+    }];
+    $R['receipt.get'] = ['GET', 'receipt', function ($in, $q) {
+        $s = !empty($q['no']) ? Pos::receiptByNo((string)$q['no']) : Pos::view((int)($q['id'] ?? 0));
+        if (!$s || empty($s['receipt_no'])) throw new UserError('Struk tidak ditemukan.');
+        $phone = preg_replace('/^0/', '62', (string)($s['customer']['phone'] ?? ''));
+        return ['receipt' => ['no' => $s['receipt_no'], 'phone' => $phone] + Receipt::package(Receipt::blocks($s))];
+    }];
+    $R['receipt.test'] = ['GET', 'receipt', fn() => ['receipt' => Receipt::package(Receipt::testBlocks())]];
+    $R['receipt.sample'] = ['GET', 'settings', fn() => ['receipt' => Receipt::package(Receipt::blocks(Receipt::sampleSale()))]];
+
     // ---------------- Kas ----------------
     $R['cash.status'] = ['GET', 'cash_session', function () {
         $s = Cash::current((int)Auth::id());
@@ -417,7 +443,7 @@ function api_routes(): array
         return ['s' => $o];
     }];
     $R['settings.save'] = ['POST', 'settings', function ($in) {
-        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_footer', 'howto'];
+        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_title', 'receipt_address', 'receipt_social', 'receipt_note', 'receipt_footer', 'receipt_show_points', 'howto'];
         $d = (array)($in['s'] ?? []);
         foreach ($allowed as $k) if (array_key_exists($k, $d)) S_set($k, trim((string)$d[$k]));
         foreach (['open_time', 'close_time'] as $k) if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', S($k) ?? '')) throw new UserError('Format jam harus JJ:MM.');

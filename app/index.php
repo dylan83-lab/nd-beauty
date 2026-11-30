@@ -24,7 +24,7 @@ $pages = [
     'akun' => 'c_akun', 'login' => 'c_login', 'daftar' => 'c_login', 'keluar' => 'logout',
     's' => 's_home', 's/antrean' => 's_antrean', 's/kalender' => 's_kalender', 's/kasir' => 's_kasir', 's/pelanggan' => 's_pelanggan',
     's/kas' => 's_kas', 's/stok' => 's_stok', 's/jadwal' => 's_jadwal', 's/absensi' => 's_absensi', 's/persetujuan' => 's_persetujuan',
-    's/laporan' => 's_laporan', 's/pengaturan' => 's_pengaturan', 's/struk' => 's_struk',
+    's/laporan' => 's_laporan', 's/pengaturan' => 's_pengaturan', 's/struk' => 's_struk', 's/printer' => 's_printer',
 ];
 if ($p === 'logout' || $p === 'keluar') { if ($_SERVER['REQUEST_METHOD'] === 'POST') { Auth::checkCsrf(); } Auth::logout(); header('Location: ' . base_url('')); exit; }
 

@@ -25,6 +25,7 @@ final class Auth
         'attendance_all'   => ['admin', 'manager'],
         'corrections'      => ['admin', 'manager'],
         'refund_request'   => ['admin', 'manager', 'kasir'],
+        'receipt'          => ['admin', 'manager', 'kasir'],
         'refund_approve'   => ['admin', 'manager'],
         'reports'          => ['admin', 'manager'],
         'settings'         => ['admin'],
@@ -50,7 +51,7 @@ final class Auth
         self::start();
         $id = (int)($_SESSION['uid'] ?? 0);
         if ($id > 0) {
-            $u = DB::one('SELECT id,name,email,phone,role,position,active FROM users WHERE id=?', [$id]);
+            $u = DB::one('SELECT id,name,username,email,phone,role,position,active FROM users WHERE id=?', [$id]);
             self::$user = ($u && (int)$u['active'] === 1) ? $u : null;
             if (!self::$user) unset($_SESSION['uid']);
         }
@@ -86,20 +87,42 @@ final class Auth
         return $u;
     }
 
+    /** Panjang minimum kata sandi: pegawai non-admin boleh pendek (mudah diketik), admin & pelanggan 6. */
+    public static function passMin(string $role): int { return in_array($role, ['admin', 'pelanggan'], true) ? 6 : 4; }
+
+    public static function checkPassword(string $pw, string $role): void
+    {
+        if (mb_strlen($pw) < self::passMin($role)) throw new UserError('Kata sandi minimal ' . self::passMin($role) . ' karakter.');
+    }
+
+    /** Nama pengguna bebas: 3–30 huruf/angka/titik/garis, minimal satu huruf (agar tidak tertukar dengan nomor HP). Kosong = null. */
+    public static function cleanUsername(?string $u): ?string
+    {
+        $u = mb_strtolower(trim((string)$u));
+        if ($u === '') return null;
+        if (!preg_match('/^(?=.*[a-z])[a-z0-9._\-]{3,30}$/D', $u)) throw new UserError('Nama pengguna 3–30 karakter tanpa spasi (huruf, angka, titik, - atau _) dan harus mengandung huruf.');
+        return $u;
+    }
+
+    /** Masuk dengan nama pengguna, nomor HP, atau email. */
     public static function login(string $ident, string $pass): array
     {
-        $ident = trim($ident);
+        $ident = mb_strtolower(trim($ident));
         $ip = $_SERVER['REMOTE_ADDR'] ?? '-';
         $since = date("Y-m-d H:i:s", now_ts() - 900);
-        $fails = (int)DB::val('SELECT COUNT(*) FROM login_attempts WHERE ident=? AND at>=?', [mb_strtolower($ident), $since]);
-        if ($fails >= 8) throw new UserError('Terlalu banyak percobaan. Coba lagi 15 menit lagi.');
-        $ph = normalize_phone($ident);
-        $u = DB::one('SELECT * FROM users WHERE (LOWER(email)=? OR phone=?) AND active=1', [mb_strtolower($ident), $ph ?? '-']);
+        // Nomor HP hanya dicocokkan bila isiannya memang berbentuk nomor (bukan "kasir2").
+        $ph = preg_match('/^\+?[0-9][0-9 .\-]{6,}$/D', $ident) ? normalize_phone($ident) : null;
+        $u = $ident === '' ? null : DB::one('SELECT * FROM users WHERE (LOWER(username)=? OR LOWER(email)=? OR phone=?) AND active=1', [$ident, $ident, $ph ?? '-']);
+        // Percobaan dihitung per akun (apa pun cara masuknya) dan per alamat IP.
+        $key = $u ? 'u:' . $u['id'] : mb_substr($ident, 0, 160);
+        $fails = (int)DB::val('SELECT COUNT(*) FROM login_attempts WHERE ident=? AND at>=?', [$key, $since]);
+        $ipFails = (int)DB::val('SELECT COUNT(*) FROM login_attempts WHERE ip=? AND at>=?', [$ip, $since]);
+        if ($fails >= 8 || $ipFails >= 30) throw new UserError('Terlalu banyak percobaan. Coba lagi 15 menit lagi.');
         if (!$u || !password_verify($pass, $u['pass_hash'])) {
-            DB::insert('login_attempts', ['ident' => mb_strtolower($ident), 'ip' => $ip, 'at' => now()]);
-            throw new UserError('Email/nomor HP atau kata sandi salah.');
+            DB::insert('login_attempts', ['ident' => $key, 'ip' => $ip, 'at' => now()]);
+            throw new UserError('Nama pengguna atau kata sandi salah.');
         }
-        DB::exec('DELETE FROM login_attempts WHERE ident=?', [mb_strtolower($ident)]);
+        DB::exec('DELETE FROM login_attempts WHERE ident=?', [$key]);
         self::start();
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];

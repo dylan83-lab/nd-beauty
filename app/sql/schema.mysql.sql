@@ -19,6 +19,7 @@ CREATE TABLE day_locks (
 CREATE TABLE users (
   id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(120) NOT NULL,
+  username VARCHAR(40) NULL,
   email VARCHAR(160) NULL,
   phone VARCHAR(30) NULL,
   pass_hash VARCHAR(255) NOT NULL,
@@ -27,6 +28,8 @@ CREATE TABLE users (
   active INT NOT NULL DEFAULT 1,
   created_at VARCHAR(19) NOT NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ux_users_username ON users(username);
 
 CREATE UNIQUE INDEX ux_users_email ON users(email);
 

@@ -18,6 +18,8 @@ $jp = (int)DB::val("SELECT id FROM services WHERE name='Japanese Head Spa'");
 $kr = (int)DB::val("SELECT id FROM services WHERE name='Korean Head Spa'");
 $foot = (int)DB::val("SELECT id FROM services WHERE name='Foot Spa'");
 $cust = (int)DB::val('SELECT id FROM customers LIMIT 1');
+// Samakan jadwal terapis hari ini agar hasil tidak bergantung pada hari pengujian dijalankan.
+DB::insert('schedules', ['user_id' => (int)DB::val("SELECT id FROM users WHERE email='terapis3@ndbeauty.id'"), 'sched_date' => $D, 'shift_id' => 1]);
 
 echo "== 1. Booking Japanese Head Spa 90 menit pukul 14.00 ==\n";
 as_user('pelanggan');
@@ -154,6 +156,33 @@ t($res['status'] === 'approved' && $res2 !== null, 'refund disetujui sekali; ula
 t(Stock::onHand($prod) === 10.0, 'stok produk kembali 10');
 t((int)DB::val("SELECT COUNT(*) FROM cash_movements WHERE category='refund' AND kind='out'") === 1, 'satu mutasi keluar refund');
 t(DB::val('SELECT status FROM sales WHERE id=?', [(int)$sale['id']]) === 'partial', 'status transaksi refund sebagian');
+
+echo "== 10. Struk 58 mm ==\n";
+$sv = Pos::view((int)$sale['id']);
+$bl = Receipt::blocks($sv);
+$teks = implode("\n", array_column($bl, 't'));
+t(array_filter($bl, fn($x) => strlen($x['t']) > ($x['s'] === 'l' ? 16 : 32)) === [], 'semua baris muat (32 karakter; judul besar 16)');
+t(str_contains($teks, $paid['receipt_no']) && str_contains($teks, 'Rp 384.000') && str_contains($teks, 'Japanese Head Spa'), 'memuat nomor, layanan, dan total');
+t(str_contains($teks, 'Kembali') && str_contains($teks, '16.000'), 'memuat uang diterima & kembalian');
+t(str_contains($teks, 'Dikembalikan') && str_contains($teks, 'SEBAGIAN DIREFUND'), 'struk cetak ulang menandai refund');
+t(trim($bl[0]['t']) === 'ND JAPANESE' && trim($bl[1]['t']) === 'HEAD SPA', 'judul dibungkus seimbang');
+$sv['customer']['name'] = "Évil\x1B@\x1DV\x00 Nama Pelanggan Yang Sangat Panjang Sekali 🌸";
+$bytes = Receipt::escpos(Receipt::blocks($sv));
+t(str_starts_with($bytes, "\x1B@") && substr_count($bytes, "\x1B@") === 1 && !str_contains($bytes, "\x1DV"), 'nama pelanggan tidak bisa menyisipkan perintah printer');
+t(preg_match('/[\x80-\xFF]/', $bytes) === 0, 'byte cetak hanya ASCII');
+t(array_filter(Receipt::blocks($sv), fn($x) => strlen($x['t']) > ($x['s'] === 'l' ? 16 : 32)) === [], 'nama panjang tetap dibungkus rapi');
+t(array_filter(Receipt::testBlocks(), fn($x) => strlen($x['t']) > ($x['s'] === 'l' ? 16 : 32)) === [], 'halaman tes cetak muat');
+
+echo "== 11. Nama pengguna & kata sandi ==\n";
+as_user('admin');
+$uid = (int)Crud::save('users', ['name' => 'Kasir Sore', 'role' => 'kasir', 'username' => 'Ani.Kasir', 'password' => '1234', 'active' => 1]);
+$row = DB::one('SELECT * FROM users WHERE id=?', [$uid]);
+t($row['username'] === 'ani.kasir' && $row['email'] === null && $row['phone'] === null, 'pegawai cukup nama pengguna (tanpa email/HP), sandi 4 karakter');
+t(throws(fn() => Crud::save('users', ['name' => 'X', 'role' => 'kasir', 'username' => 'ani.kasir', 'password' => '1234', 'active' => 1]), 'sudah dipakai') !== null, 'nama pengguna ganda ditolak');
+t(throws(fn() => Crud::save('users', ['name' => 'X', 'role' => 'admin', 'username' => 'bos2', 'password' => '1234', 'active' => 1]), 'minimal 6') !== null, 'admin tetap minimal 6 karakter');
+t(throws(fn() => Crud::save('users', ['name' => 'X', 'role' => 'kasir', 'username' => '0812999', 'password' => '1234', 'active' => 1]), 'huruf') !== null, 'nama pengguna angka saja ditolak (tidak tertukar nomor HP)');
+t(throws(fn() => Crud::save('users', ['name' => 'X', 'role' => 'kasir', 'username' => 'dua kata', 'password' => '1234', 'active' => 1]), 'tanpa spasi') !== null, 'spasi ditolak');
+t(throws(fn() => Crud::save('users', ['name' => 'X', 'role' => 'kasir', 'password' => '1234', 'active' => 1]), 'nama pengguna') !== null, 'tanpa identitas masuk ditolak');
 
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

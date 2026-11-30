@@ -1,23 +1,25 @@
 <?php
-Auth::needPage('refund_request');
-$s = Pos::receiptByNo((string)($GLOBALS['route_arg'] ?? ''));
-page_start(['title' => 'Struk', 'area' => 'staff', 'active' => 's/kasir']);
-if (!$s): ?><div class="empty card"><h2>Struk tidak ditemukan</h2></div>
-<?php else: ?>
-<div class="receipt">
-  <div class="c"><b>ND JAPANESE HEAD SPA</b><br><?= e(S('biz_address')) ?><br>WA <?= e(S('biz_wa')) ?></div><hr>
-  <div class="r"><span><?= e($s['receipt_no']) ?></span><span><?= e(substr((string)$s['paid_at'], 0, 16)) ?></span></div>
-  <div>Kasir: <?= e($s['cashier_name']) ?><?= $s['customer'] ? '<br>Pelanggan: ' . e($s['customer']['name']) : '' ?></div><hr>
-  <?php foreach ($s['items'] as $i): ?><div><?= e($i['name']) ?></div><div class="r"><span><?= (int)$i['qty'] ?> x <?= rp($i['price']) ?></span><span><?= rp($i['price'] * $i['qty']) ?></span></div><?php endforeach; ?><hr>
-  <div class="r"><span>Subtotal</span><span><?= rp($s['subtotal']) ?></span></div>
-  <?php if ($s['disc_member']): ?><div class="r"><span>Diskon member</span><span>-<?= rp($s['disc_member']) ?></span></div><?php endif; ?>
-  <?php if ($s['disc_manual']): ?><div class="r"><span>Potongan</span><span>-<?= rp($s['disc_manual']) ?></span></div><?php endif; ?>
-  <?php if ($s['disc_points']): ?><div class="r"><span>Tukar poin</span><span>-<?= rp($s['disc_points']) ?></span></div><?php endif; ?>
-  <div class="r"><b>TOTAL</b><b><?= rp($s['total']) ?></b></div>
-  <div class="r"><span><?= e($s['method_label']) ?></span><span><?= $s['cash_received'] ? rp($s['cash_received']) : '' ?></span></div>
-  <?php if ($s['change_amt']): ?><div class="r"><span>Kembali</span><span><?= rp($s['change_amt']) ?></span></div><?php endif; ?>
-  <hr><div class="c"><?= e(S('receipt_footer')) ?></div>
+Auth::needPage('receipt');
+$no = (string)($GLOBALS['route_arg'] ?? '');
+page_start(['title' => $no !== '' ? 'Struk' : 'Cetak Struk', 'area' => 'staff', 'active' => 's/struk']);
+if ($no !== ''): ?>
+<div class="struk-view">
+  <div class="card stack">
+    <div class="row"><button class="btn gold" id="btnPrint" disabled>🖨 Cetak Struk</button><a class="btn ok" id="btnWa" target="_blank" rel="noopener" hidden>Kirim WhatsApp</a></div>
+    <div id="pmsg" class="pmsg" role="status"></div>
+    <div class="row sp"><a href="<?= e(base_url('s/struk')) ?>">← Daftar struk</a><a href="<?= e(base_url('s/printer')) ?>">Pengaturan printer</a></div>
+  </div>
+  <div id="paper"><div class="empty">Memuat struk…</div></div>
 </div>
-<p style="text-align:center;margin-top:14px"><button class="btn" onclick="window.print()">Cetak</button></p>
+<?php else: ?>
+<div class="card stack">
+  <div class="form-grid">
+    <div><label class="f">Tanggal</label><input class="in" type="date" id="rdate" value="<?= e(today()) ?>" max="<?= e(today()) ?>"></div>
+    <div><label class="f">Cari (semua tanggal)</label><input class="in" id="rq" placeholder="No. struk atau nama pelanggan" autocomplete="off"></div>
+  </div>
+  <div class="row sp"><small class="mut" id="rsum"></small><a href="<?= e(base_url('s/printer')) ?>">Pengaturan printer</a></div>
+  <div id="pmsg" class="pmsg" role="status"></div>
+</div>
+<div id="rlist" class="stack" style="margin-top:12px"></div>
 <?php endif;
-page_end(['area' => 'staff']); ?>
+page_end(['area' => 'staff', 'scripts' => ['printer.js', 'receipt.js', 'struk.js'], 'inline' => 'const RECEIPT_NO=' . json_encode($no) . ';']); ?>

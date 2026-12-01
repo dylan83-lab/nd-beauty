@@ -17,7 +17,7 @@ page_start(['title' => 'Akun', 'area' => 'customer', 'active' => 'akun']); ?>
       <div><label class="f">Nama</label><input class="in" name="name" value="<?= e($c['name']) ?>" required></div>
       <div><label class="f">Nama pengguna (untuk masuk, opsional)</label><input class="in" name="username" value="<?= e($u['username']) ?>" autocapitalize="none" spellcheck="false" maxlength="30"></div>
       <div><label class="f">Nomor HP</label><input class="in" value="<?= e($c['phone']) ?>" disabled></div>
-      <div><label class="f">Email</label><input class="in" name="email" type="email" value="<?= e($c['email']) ?>"></div>
+      <div><label class="f">Email (untuk pemulihan kata sandi)</label><input class="in" name="email" type="email" value="<?= e($c['email']) ?>"></div>
       <button class="btn sm">Simpan Profil</button>
     </form>
     <hr style="border:0;border-top:1px solid var(--line);margin:16px 0">

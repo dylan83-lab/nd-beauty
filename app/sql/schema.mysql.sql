@@ -44,6 +44,20 @@ CREATE TABLE login_attempts (
 
 CREATE INDEX ix_login_ident ON login_attempts(ident, at);
 
+CREATE TABLE password_resets (
+  id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NOT NULL,
+  token_hash CHAR(64) NOT NULL,
+  expires_at VARCHAR(19) NOT NULL,
+  used_at VARCHAR(19) NULL,
+  created_at VARCHAR(19) NOT NULL,
+  ip VARCHAR(45) NOT NULL DEFAULT ''
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE UNIQUE INDEX ux_pwreset_token ON password_resets(token_hash);
+
+CREATE INDEX ix_pwreset_user ON password_resets(user_id, created_at);
+
 CREATE TABLE customers (
   id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   user_id INT NULL,

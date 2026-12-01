@@ -11,11 +11,12 @@ page_start(['title' => $reg ? 'Daftar' : 'Masuk', 'area' => 'customer', 'active'
       <div><label class="f">Nama lengkap</label><input class="in" name="name" required autocomplete="name"></div>
       <div><label class="f">Nomor HP / WhatsApp</label><input class="in" name="phone" inputmode="tel" required autocomplete="tel" placeholder="08xxxxxxxxxx"></div>
       <div><label class="f">Nama pengguna (opsional)</label><input class="in" name="username" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="mis. dewi88"></div>
-      <div><label class="f">Email (opsional)</label><input class="in" name="email" type="email" autocomplete="email"></div>
+      <div><label class="f">Email (opsional, untuk pemulihan kata sandi)</label><input class="in" name="email" type="email" autocomplete="email"></div>
     <?php else: ?>
       <div><label class="f">Nama pengguna atau nomor HP</label><input class="in" name="ident" required autocomplete="username" autocapitalize="none" spellcheck="false"></div>
     <?php endif; ?>
     <div><label class="f">Kata sandi</label><input class="in" name="password" type="password" required <?= $reg ? 'minlength="6"' : '' ?> autocomplete="<?= $reg ? 'new-password' : 'current-password' ?>"></div>
+    <?php if (!$reg): ?><div style="text-align:right;margin-top:2px"><a href="<?= e(base_url('lupa')) ?>">Lupa kata sandi?</a></div><?php endif; ?>
     <div class="err" id="err" role="alert"></div>
     <button class="btn block" id="go"><?= $reg ? 'Daftar' : 'Masuk' ?></button>
   </form>

@@ -33,6 +33,15 @@ Akun contoh (bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`:
 
 **Ganti semua kata sandi contoh** sebelum dipakai nyata.
 
+## Lupa kata sandi (lewat email)
+Halaman masuk punya tautan **Lupa kata sandi?** → pengguna mengisi nama pengguna / HP / email → tautan berlaku **60 menit, sekali pakai** dikirim ke **email yang terdaftar** pada akunnya (akun tanpa email: admin mengaturnya di Pengaturan → Pegawai & Akses). Jawaban di layar selalu sama, permintaan dibatasi (3/jam per akun, 10/jam per IP), token hanya disimpan sebagai hash, dan sesi lama otomatis keluar setelah kata sandi diganti.
+
+**Mengatur pengiriman email** (Pengaturan → **Email**, sekali saja):
+1. cPanel → **Email Accounts** → buat `no-reply@ndbeauty.id` (kata sandi bebas, simpan).
+2. Pengaturan → Email: cara kirim **SMTP**, host `mail.ndbeauty.id`, port `465`, enkripsi **SSL**, pengguna `no-reply@ndbeauty.id` + kata sandinya, alamat pengirim sama.
+3. **Simpan**, lalu **Kirim Email Uji** ke email Anda (cek juga folder spam).
+
+Tanpa SMTP, aplikasi memakai fungsi `mail()` server (tanpa pengaturan, tetapi sering masuk spam).
 ## Struk & printer thermal (VSC TM-58V, 58 mm)
 - Menu **Cetak Struk**: daftar transaksi lunas, pratinjau, cetak ulang, kirim WhatsApp. Isi struk diatur di **Pengaturan → Struk**.
 - Menu **Printer Thermal** (atur sekali per perangkat; wajib HTTPS). Coba berurutan:
@@ -54,6 +63,7 @@ ND_FAKE_NOW=13:00 php app/tools/setup-local.php   # SQLite + data awal (jam simu
 php -S localhost:8080 -t . app/tools/dev-router.php
 php app/tests/scenario.php        # skenario lengkap (booking → bayar → refund → absensi)
 php app/tests/http.php            # uji kewenangan per peran lewat HTTP (server harus berjalan)
+php app/tests/mail.php            # uji klien SMTP dengan server SMTP tiruan
 ```
 SQLite hanya untuk uji lokal; produksi memakai MySQL.
 

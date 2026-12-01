@@ -108,6 +108,17 @@ function api_routes(): array
         $u = Auth::login((string)$in['phone'], (string)$in['password']);
         return ['user' => ['name' => $u['name'], 'role' => $u['role']]];
     }];
+    $R['auth.forgot'] = ['POST', null, function ($in) {
+        $send = Reset::request((string)($in['ident'] ?? ''), (string)($_SERVER['REMOTE_ADDR'] ?? '-'));
+        // Email dikirim setelah respons selesai agar waktu tanggap sama untuk akun yang ada maupun tidak.
+        if ($send) register_shutdown_function(function () use ($send) {
+            if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+            elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+            $send();
+        });
+        return []; // jawaban selalu sama
+    }];
+    $R['auth.reset'] = ['POST', null, function ($in) { Reset::complete((string)($in['token'] ?? ''), (string)($in['password'] ?? '')); return []; }];
     $R['auth.logout'] = ['POST', null, function () { Auth::logout(); return []; }];
     $R['poll'] = ['GET', 'any', function () {
         $o = ['rev' => rev_get()];
@@ -151,6 +162,7 @@ function api_routes(): array
         if (!password_verify((string)($in['old'] ?? ''), $u['pass_hash'])) throw new UserError('Kata sandi lama salah.');
         Auth::checkPassword((string)($in['new'] ?? ''), (string)Auth::role());
         DB::update('users', ['pass_hash' => Auth::hash((string)$in['new'])], 'id=?', [Auth::id()]);
+        Auth::refreshSession();
         return [];
     }];
 
@@ -440,17 +452,39 @@ function api_routes(): array
     $R['settings.get'] = ['GET', 'settings', function () {
         $o = [];
         foreach (DB::all('SELECT k, v FROM settings') as $r) $o[$r['k']] = $r['v'];
-        return ['s' => $o];
+        $set = !empty($o['smtp_pass']);
+        unset($o['smtp_pass']); // kata sandi SMTP tidak pernah dikirim ke browser
+        return ['s' => $o, 'smtp_pass_set' => $set, 'admin_email' => (string)(Auth::user()['email'] ?? '')];
     }];
     $R['settings.save'] = ['POST', 'settings', function ($in) {
-        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_title', 'receipt_address', 'receipt_social', 'receipt_note', 'receipt_footer', 'receipt_show_points', 'howto'];
+        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_title', 'receipt_address', 'receipt_social', 'receipt_note', 'receipt_footer', 'receipt_show_points', 'howto', 'mail_driver', 'mail_from', 'mail_from_name', 'app_url', 'smtp_host', 'smtp_port', 'smtp_enc', 'smtp_user'];
         $d = (array)($in['s'] ?? []);
+        // Pengaturan email divalidasi sebelum disimpan.
+        if (isset($d['mail_driver']) && !in_array($d['mail_driver'], ['mail', 'smtp'], true)) throw new UserError('Cara kirim email tidak valid.');
+        if (!empty($d['mail_from']) && !Mailer::validEmail(trim((string)$d['mail_from']))) throw new UserError('Alamat pengirim email tidak valid.');
+        if (isset($d['smtp_enc']) && !in_array($d['smtp_enc'], ['ssl', 'tls', 'none'], true)) throw new UserError('Enkripsi SMTP tidak valid.');
+        if (!empty($d['smtp_port']) && ((int)$d['smtp_port'] < 1 || (int)$d['smtp_port'] > 65535)) throw new UserError('Port SMTP tidak valid.');
+        if (!empty($d['smtp_host']) && !preg_match('/^[A-Za-z0-9.\-]+$/D', trim((string)$d['smtp_host']))) throw new UserError('Host SMTP tidak valid.');
+        if (isset($d['app_url'])) {
+            $site = preg_replace('#/app$#', '', rtrim(trim((string)$d['app_url']), '/'));
+            if ($site !== '' && !preg_match('#^https?://[A-Za-z0-9.\-]+(:\d+)?$#D', $site)) throw new UserError('Alamat situs harus berbentuk https://namadomain.id (tanpa /app).');
+            $d['app_url'] = $site;
+        }
+        if (isset($d['smtp_pass']) && $d['smtp_pass'] !== '') S_set('smtp_pass', (string)$d['smtp_pass']); // kosong = tidak diubah
         foreach ($allowed as $k) if (array_key_exists($k, $d)) S_set($k, trim((string)$d[$k]));
         foreach (['open_time', 'close_time'] as $k) if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', S($k) ?? '')) throw new UserError('Format jam harus JJ:MM.');
         if (S('close_time') <= S('open_time')) throw new UserError('Jam tutup harus setelah jam buka.');
         if (!in_array((int)S('slot_step'), [10, 15, 20, 30, 60], true)) throw new UserError('Langkah slot harus 10, 15, 20, 30, atau 60 menit.');
         audit('settings.save', 'settings', 0, implode(',', array_keys($d)));
         rev_bump();
+        return [];
+    }];
+    $R['mail.test'] = ['POST', 'settings', function ($in) {
+        $to = trim((string)($in['to'] ?? '')) ?: (string)(Auth::user()['email'] ?? '');
+        if ($to === '') throw new UserError('Isi alamat email tujuan.');
+        try { Mailer::send($to, 'Tes email — ' . S('biz_name'), "Ini email uji dari aplikasi " . S('biz_name') . ".\nJika Anda membacanya, pengiriman email sudah berfungsi.", '<p>Ini email uji dari aplikasi <b>' . e(S('biz_name')) . '</b>.<br>Jika Anda membacanya, pengiriman email sudah berfungsi.</p>'); }
+        catch (RuntimeException $e) { throw new UserError('Gagal mengirim: ' . $e->getMessage()); }
+        audit('mail.test', 'settings', 0, '');
         return [];
     }];
     $R['att.config'] = ['POST', 'settings', function ($in) {

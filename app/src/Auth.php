@@ -51,9 +51,14 @@ final class Auth
         self::start();
         $id = (int)($_SESSION['uid'] ?? 0);
         if ($id > 0) {
-            $u = DB::one('SELECT id,name,username,email,phone,role,position,active FROM users WHERE id=?', [$id]);
-            self::$user = ($u && (int)$u['active'] === 1) ? $u : null;
-            if (!self::$user) unset($_SESSION['uid']);
+            $u = DB::one('SELECT id,name,username,email,phone,role,position,active,pass_hash FROM users WHERE id=?', [$id]);
+            $fp = $u ? self::fingerprint((string)$u['pass_hash']) : '';
+            if ($u) unset($u['pass_hash']);
+            // Sesi lama hangus bila kata sandi akun diganti (mis. lewat tautan lupa kata sandi).
+            $ok = $u && (int)$u['active'] === 1 && (!isset($_SESSION['pwv']) || hash_equals((string)$_SESSION['pwv'], $fp));
+            if ($ok && !isset($_SESSION['pwv'])) $_SESSION['pwv'] = $fp;
+            self::$user = $ok ? $u : null;
+            if (!self::$user) unset($_SESSION['uid'], $_SESSION['pwv']);
         }
         return self::$user;
     }
@@ -104,15 +109,34 @@ final class Auth
         return $u;
     }
 
+    /** Akun aktif berdasarkan nama pengguna, email, atau nomor HP. */
+    public static function findByIdent(string $ident): ?array
+    {
+        $ident = mb_strtolower(trim($ident));
+        if ($ident === '') return null;
+        // Nomor HP hanya dicocokkan bila isiannya memang berbentuk nomor (bukan "kasir2").
+        $ph = preg_match('/^\+?[0-9][0-9 .\-]{6,}$/D', $ident) ? normalize_phone($ident) : null;
+        return DB::one('SELECT * FROM users WHERE (LOWER(username)=? OR LOWER(email)=? OR phone=?) AND active=1', [$ident, $ident, $ph ?? '-']);
+    }
+
+    /** Sidik jari kata sandi yang tersimpan di sesi; berubah bila kata sandi diganti. */
+    private static function fingerprint(string $hash): string { return substr(hash('sha256', $hash), 0, 20); }
+
+    /** Setelah pengguna yang sedang masuk mengganti kata sandinya sendiri: sesi ini tetap berlaku, sesi lain hangus. */
+    public static function refreshSession(): void
+    {
+        $id = (int)($_SESSION['uid'] ?? 0);
+        $h = $id ? DB::val('SELECT pass_hash FROM users WHERE id=?', [$id]) : null;
+        if ($h) $_SESSION['pwv'] = self::fingerprint((string)$h);
+    }
+
     /** Masuk dengan nama pengguna, nomor HP, atau email. */
     public static function login(string $ident, string $pass): array
     {
         $ident = mb_strtolower(trim($ident));
         $ip = $_SERVER['REMOTE_ADDR'] ?? '-';
         $since = date("Y-m-d H:i:s", now_ts() - 900);
-        // Nomor HP hanya dicocokkan bila isiannya memang berbentuk nomor (bukan "kasir2").
-        $ph = preg_match('/^\+?[0-9][0-9 .\-]{6,}$/D', $ident) ? normalize_phone($ident) : null;
-        $u = $ident === '' ? null : DB::one('SELECT * FROM users WHERE (LOWER(username)=? OR LOWER(email)=? OR phone=?) AND active=1', [$ident, $ident, $ph ?? '-']);
+        $u = self::findByIdent($ident);
         // Percobaan dihitung per akun (apa pun cara masuknya) dan per alamat IP.
         $key = $u ? 'u:' . $u['id'] : mb_substr($ident, 0, 160);
         $fails = (int)DB::val('SELECT COUNT(*) FROM login_attempts WHERE ident=? AND at>=?', [$key, $since]);
@@ -126,6 +150,7 @@ final class Auth
         self::start();
         session_regenerate_id(true);
         $_SESSION['uid'] = (int)$u['id'];
+        $_SESSION['pwv'] = self::fingerprint((string)$u['pass_hash']);
         self::$loaded = false;
         self::$user = null;
         return self::user();

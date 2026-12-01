@@ -44,7 +44,7 @@ final class Crud
                 'where' => "role<>'pelanggan'",
                 'fields' => [
                     ['name', 'Nama', 'text', true], ['role', 'Peran / hak akses', 'select', true, ['admin' => 'Admin', 'manager' => 'Manager', 'kasir' => 'Kasir', 'terapis' => 'Terapis']],
-                    ['username', 'Nama pengguna — untuk masuk', 'text'], ['phone', 'No. HP — bisa untuk masuk', 'text'], ['email', 'Email (opsional)', 'text'], ['position', 'Jabatan', 'text'],
+                    ['username', 'Nama pengguna — untuk masuk', 'text'], ['phone', 'No. HP — bisa untuk masuk', 'text'], ['email', 'Email (untuk lupa kata sandi)', 'text'], ['position', 'Jabatan', 'text'],
                     ['password', 'Kata sandi (min. 4, admin 6; kosongkan bila tidak diubah)', 'password'], ['skills', 'Layanan yang dikuasai (terapis)', 'multi'], ['active', 'Aktif', 'check'],
                 ]],
         ];
@@ -139,6 +139,7 @@ final class Crud
         } catch (PDOException $ex) {
             throw new UserError('Nama pengguna, email, atau nomor HP sudah dipakai pengguna lain.');
         }
+        if ($id === (int)Auth::id()) Auth::refreshSession();
         audit('crud.user', 'user', $id, $row['role']);
         rev_bump();
         return (string)$id;

@@ -1,8 +1,8 @@
 /* Pengaturan admin: profil usaha, lokasi absensi (peta), layanan & tarif, promo, membership, pegawai, shift, kursi/ruang, hari libur, akun kas, produk. */
-const TABS = [['usaha', 'Profil & Jam'], ['struk', 'Struk'], ['lokasi', 'Lokasi Absensi'], ['services', 'Layanan & Tarif'], ['promo', 'Promo'], ['plans', 'Membership'], ['users', 'Pegawai & Akses'], ['shifts', 'Shift'], ['resources', 'Kursi & Ruang'], ['holidays', 'Hari Libur'], ['accounts', 'Akun Kas'], ['products', 'Produk & Bahan']];
+const TABS = [['usaha', 'Profil & Jam'], ['struk', 'Struk'], ['email', 'Email'], ['lokasi', 'Lokasi Absensi'], ['services', 'Layanan & Tarif'], ['promo', 'Promo'], ['plans', 'Membership'], ['users', 'Pegawai & Akses'], ['shifts', 'Shift'], ['resources', 'Kursi & Ruang'], ['holidays', 'Hari Libur'], ['accounts', 'Akun Kas'], ['products', 'Produk & Bahan']];
 let CUR = location.hash.slice(1) || 'usaha';
 function drawTabs() { $('#tabs').innerHTML = TABS.map(([k, l]) => `<button data-t="${k}" class="${k === CUR ? 'on' : ''}">${l}</button>`).join(''); $$('#tabs button').forEach(b => b.onclick = () => { CUR = b.dataset.t; location.hash = CUR; show(); }); }
-async function show() { drawTabs(); const p = $('#panel'); p.innerHTML = '<div class="empty">Memuat…</div>'; try { const f = ({ usaha, struk, lokasi, promo })[CUR]; if (f) await f(p); else await crud(p, CUR); } catch (e) { fail(e); } }
+async function show() { drawTabs(); const p = $('#panel'); p.innerHTML = '<div class="empty">Memuat…</div>'; try { const f = ({ usaha, struk, email: emailTab, lokasi, promo })[CUR]; if (f) await f(p); else await crud(p, CUR); } catch (e) { fail(e); } }
 
 // ---------- Profil & jam ----------
 async function usaha(p) {
@@ -41,6 +41,36 @@ async function struk(p) {
     try { await api('settings.save', { s: d }); await preview(); toast('Pengaturan struk disimpan', 'ok'); } catch (e) { $('#e').textContent = e.message; }
   });
   await preview();
+}
+
+// ---------- Email (lupa kata sandi) ----------
+async function emailTab(p) {
+  const { s, smtp_pass_set, admin_email } = await api('settings.get');
+  const F = (k, l, ph = '', t = 'text') => `<div><label class="f">${l}</label><input class="in" data-k="${k}" type="${t}" value="${esc(s[k] || '')}" placeholder="${esc(ph)}" autocomplete="off" autocapitalize="none" spellcheck="false"></div>`;
+  p.innerHTML = `<div class="grid g2"><div class="card stack"><h3>Pengiriman Email</h3>
+      <div class="note">Dipakai untuk tautan <b>lupa kata sandi</b>. Disarankan <b>SMTP</b> memakai akun email domain: buat di cPanel → <b>Email Accounts</b> (mis. <code>no-reply@ndbeauty.id</code>), lalu isi host <code>mail.ndbeauty.id</code>, port 465, enkripsi SSL.</div>
+      <div><label class="f">Cara kirim</label><select class="in" data-k="mail_driver"><option value="smtp" ${s.mail_driver === 'smtp' ? 'selected' : ''}>SMTP akun email domain (disarankan)</option><option value="mail" ${s.mail_driver === 'smtp' ? '' : 'selected'}>Bawaan server (tanpa pengaturan, sering masuk spam)</option></select></div>
+      ${F('mail_from', 'Alamat pengirim', 'no-reply@ndbeauty.id', 'email')}${F('mail_from_name', 'Nama pengirim', 'kosong = nama usaha')}${F('app_url', 'Alamat situs untuk tautan di email', 'https://ndbeauty.id')}
+      <div class="stack" id="smtpBox"><h3 style="margin-top:6px">Akun SMTP</h3>${F('smtp_host', 'Host', 'mail.ndbeauty.id')}
+        <div class="form-grid">${F('smtp_port', 'Port', '465', 'number')}<div><label class="f">Enkripsi</label><select class="in" data-k="smtp_enc">${[['ssl', 'SSL (port 465)'], ['tls', 'STARTTLS (port 587)'], ['none', 'Tanpa enkripsi']].map(([v, l]) => `<option value="${v}" ${(s.smtp_enc || 'ssl') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+        ${F('smtp_user', 'Nama pengguna SMTP (alamat email lengkap)', 'no-reply@ndbeauty.id')}
+        <div><label class="f">Kata sandi SMTP</label><input class="in" data-k="smtp_pass" type="password" autocomplete="new-password" placeholder="${smtp_pass_set ? 'tersimpan — isi hanya untuk mengganti' : ''}"></div></div>
+      <button class="btn" id="save">Simpan</button><div class="err" id="e"></div></div>
+    <div class="card stack"><h3>Kirim Email Uji</h3><small class="mut">Simpan dulu, lalu kirim untuk memastikan email sampai (cek juga folder spam).</small>
+      <div><label class="f">Kirim ke</label><input class="in" id="to" type="email" value="${esc(admin_email)}" placeholder="alamat email Anda"></div>
+      <button class="btn ghost" id="test">Kirim Email Uji</button><div class="pmsg" id="tmsg" role="status"></div>
+      <small class="mut">Akun hanya bisa memakai fitur lupa kata sandi bila di Pengaturan → Pegawai & Akses sudah diisi emailnya.</small></div></div>`;
+  const toggle = () => { $('#smtpBox').hidden = $('[data-k=mail_driver]', p).value !== 'smtp'; };
+  $('[data-k=mail_driver]', p).onchange = toggle; toggle();
+  $('#save').onclick = ev => busy(ev.target, async () => {
+    const d = {}; $$('[data-k]', p).forEach(i => d[i.dataset.k] = i.value);
+    try { await api('settings.save', { s: d }); toast('Pengaturan email disimpan', 'ok'); $('#e').textContent = ''; } catch (e) { $('#e').textContent = e.message; }
+  });
+  $('#test').onclick = ev => busy(ev.target, async () => {
+    const m = $('#tmsg'); m.className = 'pmsg'; m.textContent = 'Mengirim…';
+    try { await api('mail.test', { to: $('#to').value }); m.className = 'pmsg ok'; m.textContent = 'Email uji terkirim ke ' + $('#to').value + '. Periksa kotak masuk dan spam.'; }
+    catch (e) { m.className = 'pmsg bad'; m.textContent = e.message; }
+  });
 }
 
 // ---------- Lokasi absensi (peta) ----------

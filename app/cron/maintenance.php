@@ -15,4 +15,5 @@ $cut = date('Y-m-d H:i:s', now_ts() - $grace * 60);
 $n = 0;
 foreach (DB::all("SELECT id FROM bookings WHERE status='booked' AND start_at < ?", [$cut]) as $b) if (Booking::markNoShow((int)$b['id'])) $n++;
 DB::exec('DELETE FROM login_attempts WHERE at < ?', [date('Y-m-d H:i:s', now_ts() - 86400)]);
+DB::exec('DELETE FROM password_resets WHERE expires_at < ?', [date('Y-m-d H:i:s', now_ts() - 86400)]);
 echo date('c') . " tidak hadir: $n\n";

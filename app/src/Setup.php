@@ -35,22 +35,37 @@ final class Setup
     {
         try { $ver = (int)(DB::val("SELECT v FROM settings WHERE k='schema_ver'") ?? 1); }
         catch (Throwable $e) { return; } // belum terpasang
-        if ($ver >= 2) return;
+        if ($ver >= 3) return;
 
-        // v2: nama pengguna (username) untuk masuk.
-        if (!self::hasUsername()) {
-            try { DB::$pdo->exec('ALTER TABLE users ADD COLUMN username VARCHAR(40) NULL'); }
-            catch (PDOException $e) { if (!self::hasUsername()) throw $e; }
+        if ($ver < 2) { // v2: nama pengguna (username) untuk masuk.
+            if (!self::hasUsername()) {
+                try { DB::$pdo->exec('ALTER TABLE users ADD COLUMN username VARCHAR(40) NULL'); }
+                catch (PDOException $e) { if (!self::hasUsername()) throw $e; }
+            }
+            try { DB::$pdo->exec('CREATE UNIQUE INDEX ux_users_username ON users(username)'); }
+            catch (PDOException $e) { if (!preg_match('/already exists|Duplicate key name/i', $e->getMessage())) throw $e; }
+            // Pegawai lama langsung mendapat nama pengguna dari bagian depan emailnya (kasir@… → kasir).
+            foreach (DB::all("SELECT id, email FROM users WHERE role<>'pelanggan' AND username IS NULL AND email IS NOT NULL ORDER BY id") as $u) {
+                try { $name = Auth::cleanUsername(explode('@', $u['email'])[0]); } catch (UserError $e) { continue; }
+                if ($name && !DB::val('SELECT 1 FROM users WHERE username=?', [$name])) DB::update('users', ['username' => $name], 'id=?', [$u['id']]);
+            }
         }
-        try { DB::$pdo->exec('CREATE UNIQUE INDEX ux_users_username ON users(username)'); }
-        catch (PDOException $e) { if (!preg_match('/already exists|Duplicate key name/i', $e->getMessage())) throw $e; }
-        // Pegawai lama langsung mendapat nama pengguna dari bagian depan emailnya (kasir@… → kasir).
-        foreach (DB::all("SELECT id, email FROM users WHERE role<>'pelanggan' AND username IS NULL AND email IS NOT NULL ORDER BY id") as $u) {
-            try { $name = Auth::cleanUsername(explode('@', $u['email'])[0]); } catch (UserError $e) { continue; }
-            if ($name && !DB::val('SELECT 1 FROM users WHERE username=?', [$name])) DB::update('users', ['username' => $name], 'id=?', [$u['id']]);
+        if ($ver < 3) { // v3: lupa kata sandi lewat email.
+            self::ensureTable('password_resets');
+            foreach (['app_url' => 'https://ndbeauty.id', 'mail_driver' => 'mail', 'mail_from' => 'no-reply@ndbeauty.id', 'smtp_port' => '465', 'smtp_enc' => 'ssl'] as $k => $v) DB::tryInsert('settings', ['k' => $k, 'v' => $v]);
         }
-        if (!DB::exec("UPDATE settings SET v='2' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '2']);
+        if (!DB::exec("UPDATE settings SET v='3' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '3']);
         unset($GLOBALS['__S']);
+    }
+
+    /** Buat satu tabel (beserta indeksnya) dari schema.sql bila belum ada. */
+    private static function ensureTable(string $name): void
+    {
+        try { DB::q("SELECT 1 FROM $name LIMIT 1")->fetchAll(); return; } catch (PDOException $e) { /* belum ada */ }
+        foreach (self::schemaSql(DB::$driver) as $st) {
+            if (!str_contains($st, ' ' . $name)) continue;
+            try { DB::$pdo->exec($st); } catch (PDOException $e) { if (!preg_match('/already exists|Duplicate key name/i', $e->getMessage())) throw $e; }
+        }
     }
 
     private static function hasUsername(): bool
@@ -73,7 +88,8 @@ final class Setup
     private static function seedSettings(): void
     {
         $s = [
-            'schema_ver' => '2',
+            'schema_ver' => '3',
+            'app_url' => 'https://ndbeauty.id', 'mail_driver' => 'mail', 'mail_from' => 'no-reply@ndbeauty.id', 'smtp_port' => '465', 'smtp_enc' => 'ssl',
             'biz_name' => 'ND Japanese Head Spa',
             'biz_tagline' => 'Relax • Revitalize • Rebalance',
             'biz_address' => 'Perumahan Surya Praja Permai Blok C7 No. 13, Jl. Sukahati, Cibinong, Kabupaten Bogor, Jawa Barat 16913',

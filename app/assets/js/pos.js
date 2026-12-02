@@ -40,9 +40,10 @@ function drawBody() {
   if (P.tab === 'q') {
     b.innerHTML = `<div class="row sp" style="margin-bottom:8px"><b>Antrean hari ini (belum dibayar)</b><button class="btn sm ghost" id="walk">+ Transaksi Baru</button></div>` +
       (P.queue.length ? P.queue.map(q => `<div class="qcard" style="margin-bottom:8px"><div class="row sp"><div><span class="time" style="font-size:1.1rem">${esc(q.start)}</span> <b>${esc(q.customer)}</b><br><small>${esc(q.services)} · ${esc(q.therapist || '')}</small></div><div>${badge(q.status, q.status_label)}</div></div>
-        <div class="row sp"><b>${rp(q.total)}</b><button class="btn sm ${q.status === 'done' ? 'gold' : 'ghost'}" data-open="${q.id}">${q.status === 'done' ? 'Proses Pembayaran' : 'Buka Transaksi'}</button></div></div>`).join('') : '<div class="empty card">Tidak ada antrean yang menunggu pembayaran.</div>');
+        <div class="row sp"><b>${rp(q.total)}</b><span class="row">${isAdmin() ? `<button class="btn sm bad" data-delq="${q.id}">Hapus</button>` : ''}<button class="btn sm ${q.status === 'done' ? 'gold' : 'ghost'}" data-open="${q.id}">${q.status === 'done' ? 'Proses Pembayaran' : 'Buka Transaksi'}</button></span></div></div>`).join('') : '<div class="empty card">Tidak ada antrean yang menunggu pembayaran.</div>');
     $('#walk').onclick = () => openSale({ walkin: true });
     $$('[data-open]').forEach(x => x.onclick = () => openSale({ booking_id: +x.dataset.open }));
+    $$('[data-delq]').forEach(x => x.onclick = () => hapusData('booking', +x.dataset.delq, () => { if (P.sale && P.sale.booking_id == x.dataset.delq) { P.sale = null; renderCart(); } loadQueue(); }));
   } else if (P.tab === 's') {
     b.innerHTML = `<div class="tile-grid">${P.cat.services.map(s => `<button class="tile" data-add="service" data-id="${s.id}"><b>${esc(s.name)}</b><span>${s.price_from ? 'Mulai ' : ''}${rp(s.price)}</span></button>`).join('')}</div>`;
   } else if (P.tab === 'o') {

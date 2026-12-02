@@ -15,8 +15,9 @@ async function load() {
 }
 async function card(id, n) {
   const r = await api('stock.card', { id }).catch(e => { fail(e); return null; }); if (!r) return;
-  const m = modal(`<h3>Kartu Stok — ${esc(n)}</h3><div class="tbl-wrap" style="max-height:60vh"><table class="tbl"><thead><tr><th>Waktu</th><th>Jenis</th><th class="r">Jumlah</th><th>Keterangan</th><th>Petugas</th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.created_at.slice(0, 16))}</td><td>${esc(TYPE[x.move_type] || x.move_type)}</td><td class="r" style="color:${+x.qty > 0 ? 'var(--ok)' : 'var(--bad)'}">${+x.qty > 0 ? '+' : ''}${+x.qty}</td><td>${esc(x.note)}</td><td>${esc(x.user_name || '')}</td></tr>`).join('')}</tbody></table></div><div class="acts"><button class="btn" data-x>Tutup</button></div>`, 'lg');
+  const m = modal(`<h3>Kartu Stok — ${esc(n)}</h3><div class="tbl-wrap" style="max-height:60vh"><table class="tbl"><thead><tr><th>Waktu</th><th>Jenis</th><th class="r">Jumlah</th><th>Keterangan</th><th>Petugas</th><th></th></tr></thead><tbody>${r.rows.map(x => `<tr><td>${esc(x.created_at.slice(0, 16))}</td><td>${esc(TYPE[x.move_type] || x.move_type)}</td><td class="r" style="color:${+x.qty > 0 ? 'var(--ok)' : 'var(--bad)'}">${+x.qty > 0 ? '+' : ''}${+x.qty}</td><td>${esc(x.note)}</td><td>${esc(x.user_name || '')}</td><td class="r">${x.can_delete ? `<button class="btn sm bad" data-dsm="${x.id}">Hapus</button>` : ''}</td></tr>`).join('')}</tbody></table></div><div class="acts"><button class="btn" data-x>Tutup</button></div>`, 'lg');
   $('[data-x]', m).onclick = closeModal;
+  $$('[data-dsm]', m).forEach(b => b.onclick = () => hapusData('stock', +b.dataset.dsm, () => { load(); card(id, n); }));
 }
 function buy(id, n) {
   const m = modal(`<h3>Pembelian — ${esc(n)}</h3><div class="stack"><div class="form-grid"><div><label class="f">Jumlah</label><input class="in" id="q" type="number" min="0" step="any"></div><div><label class="f">Harga beli per satuan (Rp)</label><input class="in" id="c" type="number" min="0"></div></div>

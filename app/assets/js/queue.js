@@ -25,6 +25,7 @@ function drawQueue() {
     }
     if (['booked', 'checkin'].includes(b.status)) a.push(`<button class="btn sm ghost" data-act="ther" data-id="${b.id}">Ganti Terapis</button>`, `<button class="btn sm ghost" data-act="cancel" data-id="${b.id}">Batalkan</button>`);
     if (canPos && ['done', 'inservice', 'checkin'].includes(b.status) && b.pay_status === 'unpaid') a.push(`<a class="btn sm ${b.status === 'done' ? 'gold' : 'ghost'}" href="${url('s/kasir?booking=' + b.id)}">${b.status === 'done' ? 'Bayar' : 'Buka Transaksi'}</a>`);
+    if (isAdmin()) a.push(`<button class="btn sm bad" data-act="del" data-id="${b.id}">Hapus</button>`);
     return `<article class="qcard"><div class="row sp"><div class="time">${esc(b.start)}<small class="mut" style="font-size:.8rem;font-family:var(--sans)"> – ${esc(b.end)}</small></div><div class="row">${badge(b.status, b.status_label)}${badge(b.pay_status, b.pay_label)}</div></div>
       <div><b>${esc(b.customer)}</b> <small class="mut">${esc(b.phone || '')}</small><br>${esc(b.services)}</div>
       <div class="row" style="font-size:.84rem;color:var(--mut)"><span class="code">${esc(b.code)}</span><span>Terapis: <b>${esc(b.therapist || '-')}</b></span><span>${esc(b.resource || '')}</span><span>${b.source === 'online' ? 'Online' : b.source === 'walkin' ? 'Datang langsung' : 'Telepon/WA'}</span><b style="margin-left:auto;color:var(--bur)">${rp(b.total)}</b></div>
@@ -50,6 +51,7 @@ async function qAct(act, b) {
     $('[data-x]', m).onclick = closeModal;
     $('#ok', m).onclick = ev => busy(ev.target, async () => { try { await api('booking.scancel', { id: b.id, reason: $('#r', m).value }); closeModal(); toast('Reservasi dibatalkan', 'ok'); loadQueue(); } catch (e) { $('#e', m).textContent = e.message; } });
   } else if (act === 'resched') reschedStaff(b);
+  else if (act === 'del') hapusData('booking', b.id, loadQueue);
 }
 
 function reschedStaff(b) {

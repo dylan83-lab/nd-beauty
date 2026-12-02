@@ -60,13 +60,25 @@ final class Customers
         return $c;
     }
 
+    /** Pelanggan penampung: riwayat milik pelanggan yang dihapus dipindahkan ke sini (tampil sebagai "Pelanggan Umum"). */
+    public static function umumId(bool $create = true): int
+    {
+        $id = (int)S('umum_customer_id', '0');
+        if ($id && DB::val('SELECT 1 FROM customers WHERE id=?', [$id])) return $id;
+        if (!$create) return 0;
+        $id = DB::insert('customers', ['user_id' => null, 'name' => 'Pelanggan Umum', 'phone' => null, 'email' => null, 'notes' => 'Penampung riwayat pelanggan yang dihapus', 'points' => 0, 'created_at' => now()]);
+        S_set('umum_customer_id', (string)$id);
+        return $id;
+    }
+
     public static function search(string $q, int $limit = 20): array
     {
         $q = trim($q);
-        if ($q === '') return DB::all('SELECT id, name, phone, plan_id, member_until, points FROM customers ORDER BY id DESC LIMIT ' . (int)$limit);
+        $umum = (int)S('umum_customer_id', '0');
+        if ($q === '') return DB::all('SELECT id, name, phone, plan_id, member_until, points FROM customers WHERE id<>? ORDER BY id DESC LIMIT ' . (int)$limit, [$umum]);
         $like = '%' . str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $q) . '%';
         $ph = normalize_phone($q);
-        return DB::all("SELECT id, name, phone, plan_id, member_until, points FROM customers WHERE name LIKE ? ESCAPE '!' OR phone LIKE ? ESCAPE '!' OR phone=? ORDER BY name LIMIT " . (int)$limit, [$like, $like, $ph ?? '-']);
+        return DB::all("SELECT id, name, phone, plan_id, member_until, points FROM customers WHERE (name LIKE ? ESCAPE '!' OR phone LIKE ? ESCAPE '!' OR phone=?) AND id<>? ORDER BY name LIMIT " . (int)$limit, [$like, $like, $ph ?? '-', $umum]);
     }
 
     public static function activate(int $cid, int $planId): void

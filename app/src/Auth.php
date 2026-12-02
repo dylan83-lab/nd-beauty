@@ -26,7 +26,7 @@ final class Auth
         'corrections'      => ['admin', 'manager'],
         'refund_request'   => ['admin', 'manager', 'kasir'],
         'receipt'          => ['admin', 'manager', 'kasir'],
-        'sale_delete'      => ['admin'],
+        'data_delete'      => ['admin'],
         'refund_approve'   => ['admin', 'manager'],
         'reports'          => ['admin', 'manager'],
         'settings'         => ['admin'],

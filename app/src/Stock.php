@@ -43,9 +43,10 @@ final class Stock
         if ($qty <= 0) throw new UserError('Jumlah pembelian harus lebih dari 0.');
         DB::tx(function () use ($pid, $qty, $unitCost, $accountId, $note) {
             self::move($pid, 'purchase', $qty, $note ?: 'Pembelian stok', 'purchase', 0, null, $unitCost);
+            $mid = (int)DB::val("SELECT MAX(id) FROM stock_moves WHERE product_id=? AND move_type='purchase'", [$pid]);
             if ($accountId && $unitCost > 0) {
                 $name = (string)DB::val('SELECT name FROM products WHERE id=?', [$pid]);
-                Cash::add(['account_id' => $accountId, 'kind' => 'out', 'category' => 'pembelian_stok', 'amount' => (int)round($qty * $unitCost), 'note' => 'Beli ' . $name . ($note ? ' — ' . $note : '')]);
+                Cash::add(['account_id' => $accountId, 'kind' => 'out', 'category' => 'pembelian_stok', 'amount' => (int)round($qty * $unitCost), 'note' => 'Beli ' . $name . ($note ? ' — ' . $note : ''), 'ref_type' => 'stock', 'ref_id' => $mid]);
             }
             audit('stock.purchase', 'product', $pid, "qty=$qty cost=$unitCost");
         });

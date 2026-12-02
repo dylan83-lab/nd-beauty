@@ -16,7 +16,7 @@ const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.get
 const url = p => ND.base + '/' + p.replace(/^\//, '');
 
 /** Endpoint baca (GET). Selain ini dikirim sebagai POST dengan token CSRF. */
-const READ_API = /^(slots|queue|poll|book\.catalog|booking\.mine|work\.(list|materials)|att\.(today|mine|list)|corr\.list|cust\.(search|get)|pos\.(catalog|queue|get|receipts|refund_list)|cash\.(status|accounts|list|sessions)|stock\.(list|card)|sched\.get|dash|report|crud\.list|settings\.get|svc\.detail|promo\.list|receipt\.(list|get|test|sample)|sale\.delete_preview)$/;
+const READ_API = /^(slots|queue|poll|book\.catalog|booking\.mine|work\.(list|materials)|att\.(today|mine|list)|corr\.list|cust\.(search|get)|pos\.(catalog|queue|get|receipts|refund_list)|cash\.(status|accounts|list|sessions)|stock\.(list|card)|sched\.get|dash|report|crud\.list|settings\.get|svc\.detail|promo\.list|receipt\.(list|get|test|sample)|data\.delete_preview)$/;
 async function api(name, data, method) {
   method = method || (READ_API.test(name) ? 'GET' : 'POST');
   let u = url('api/' + name), opt = { method, headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };
@@ -55,6 +55,29 @@ function confirmBox(msg, okLabel) {
     $('[data-ok]', m).onclick = () => { closeModal(); res(true); };
   });
 }
+
+/** Hapus data (khusus admin): tampilkan akibatnya dulu; wajib alasan dan mengetik teks konfirmasi. type: sale|booking|customer|cash|stock. */
+async function hapusData(type, id, after) {
+  let p;
+  try { p = (await api('data.delete_preview', { type, id })).preview; } catch (e) { return fail(e); }
+  const fmt = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const m = modal(`<h3 style="color:var(--bad)">⚠ ${esc(p.title)}</h3>
+    <div class="card flat stack" style="margin:10px 0"><div class="row sp"><span>${esc(p.head)}</span>${p.amount != null ? `<b>${rp(p.amount)}</b>` : ''}</div>${p.sub ? `<small>${esc(p.sub)}</small>` : ''}</div>
+    <div class="note bad"><b>Yang akan terjadi:</b><ul style="margin:6px 0 0;padding-left:18px">${p.effects.map(x => `<li>${fmt(x)}</li>`).join('')}</ul></div>
+    ${p.warnings.map(w => `<div class="note warn" style="margin-top:8px">${fmt(w)}</div>`).join('')}
+    ${p.hint ? `<div class="note" style="margin-top:8px">${fmt(p.hint)}</div>` : ''}
+    <div class="stack" style="margin-top:12px"><div><label class="f">Alasan menghapus (wajib)</label><input class="in" id="why" maxlength="150" placeholder="mis. data uji coba / salah input"></div>
+      <div><label class="f">Ketik <b>${esc(p.label)}</b> untuk melanjutkan</label><input class="in" id="cf" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="${esc(p.label)}"></div><div class="err" id="e"></div></div>
+    <div class="acts"><button class="btn ghost" data-x>Batal</button><button class="btn bad" id="ok" disabled>Hapus Permanen</button></div>`, 'lg');
+  const ok = $('#ok', m), chk = () => { ok.disabled = !($('#cf', m).value.trim() === p.label && $('#why', m).value.trim().length >= 3); };
+  $('#cf', m).oninput = $('#why', m).oninput = chk;
+  $('[data-x]', m).onclick = closeModal;
+  ok.onclick = ev => busy(ev.target, async () => {
+    try { await api('data.delete', { type, id, reason: $('#why', m).value, confirm: $('#cf', m).value }); closeModal(); toast('Data dihapus', 'ok'); after && after(); }
+    catch (e) { $('#e', m).textContent = e.message; }
+  });
+}
+const isAdmin = () => ND.role === 'admin';
 
 /** Cegah klik ganda: nonaktifkan tombol selama proses. */
 async function busy(btn, fn) {

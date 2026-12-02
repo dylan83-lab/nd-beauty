@@ -35,7 +35,10 @@ Akun contoh (bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`:
 
 ## Promo di kasir & hapus transaksi
 - **Promo di kasir**: tab **🎁 Promo** menampilkan item dari promo yang berstatus **Aktif** dan periodenya mencakup hari ini; harga promo dibekukan dari data promo. Diskon member tidak berlaku pada baris promo kecuali paket member mengizinkan "digabung promo". Jika tab kosong, kasir melihat alasannya (Draf / belum mulai / berakhir) — atur di Pengaturan → Promo.
-- **Hapus transaksi (khusus admin)**: menu **Cetak Struk** → tombol **Hapus**. Sebelum menghapus, aplikasi menampilkan akibatnya (mutasi kas, stok, poin, keanggotaan, status bayar reservasi), meminta **alasan** dan **ketik nomor struk**. Semua akibat dibalik seolah transaksi tak pernah ada; jejaknya tersimpan di log audit. Untuk uang yang harus dikembalikan ke pelanggan, pakai **Refund**, bukan hapus.
+- **Hapus data (khusus admin)** — tombol **Hapus** di tiap daftar: penjualan (Cetak Struk), reservasi (Antrean & Kalender; juga dari riwayat pelanggan), pelanggan (Pelanggan), mutasi kas manual (Kas & Keuangan → Mutasi), dan catatan stok masuk/penyesuaian (Stok → Kartu Stok). Sebelum menghapus, aplikasi menampilkan **akibatnya** (kas, stok, poin, keanggotaan, status bayar), meminta **alasan** dan **mengetik teks konfirmasi** (nomor struk / kode reservasi / `HAPUS`). Akibatnya dibalik seolah data tak pernah ada; jejaknya tersimpan di log audit.
+  - Menghapus **pelanggan**: akun login dan poinnya ikut dihapus, sedangkan reservasi dan transaksinya **dipertahankan atas nama "Pelanggan Umum"**.
+  - Menghapus **reservasi** ikut menghapus transaksinya dan mengembalikan pemakaian bahannya ke stok.
+  - Mutasi kas dari penjualan/refund/tutup kas dan stok dari transaksi tidak dihapus langsung — hapus lewat transaksi/reservasinya. Uang yang harus dikembalikan ke pelanggan: pakai **Refund**, bukan hapus.
 ## Lupa kata sandi (lewat email)
 Halaman masuk punya tautan **Lupa kata sandi?** → pengguna mengisi nama pengguna / HP / email → tautan berlaku **60 menit, sekali pakai** dikirim ke **email yang terdaftar** pada akunnya (akun tanpa email: admin mengaturnya di Pengaturan → Pegawai & Akses). Jawaban di layar selalu sama, permintaan dibatasi (3/jam per akun, 10/jam per IP), token hanya disimpan sebagai hash, dan sesi lama otomatis keluar setelah kata sandi diganti.
 

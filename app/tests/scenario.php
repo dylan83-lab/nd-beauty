@@ -284,5 +284,73 @@ t(Pos::deletePreview((int)$ms['id'])['members'] !== [], 'pratinjau menyebut kean
 Pos::deleteSale((int)$ms['id'], 'uji membership', $mp['receipt_no']);
 t(Customers::get($cm)['plan_id'] === null, 'keanggotaan dicabut saat transaksinya dihapus');
 
+echo "== 15. Hapus reservasi, pelanggan, kas, stok ==\n";
+as_user('admin');
+$tmr = date('Y-m-d', strtotime($D . ' +1 day'));
+$bahan = (int)DB::val("SELECT id FROM products WHERE kind='bahan' ORDER BY id LIMIT 1");
+$usage = (int)DB::val("SELECT id FROM stock_moves WHERE move_type='usage' LIMIT 1");
+t($usage > 0 && throws(fn() => Deleter::preview('stock', $usage), 'reservasinya') !== null, 'catatan pemakaian bahan tidak bisa dihapus langsung (lewat reservasinya)');
+$bahanBefore = Stock::onHand($bahan);
+$pv = Deleter::preview('booking', $bid);
+t($pv['label'] === $b['code'] && str_contains(json_encode($pv['effects']), 'Pemakaian bahan') && str_contains(json_encode($pv['effects']), 'draf'), 'pratinjau reservasi: bahan kembali ke stok & transaksi draf ikut terhapus');
+t(throws(fn() => Deleter::run('booking', $bid, 'uji', 'SALAH'), 'Konfirmasi') !== null && throws(fn() => Deleter::run('booking', $bid, '', $b['code']), 'Alasan') !== null, 'konfirmasi salah / tanpa alasan ditolak');
+Deleter::run('booking', $bid, 'uji hapus reservasi + draf kasir', $b['code']);
+t(!DB::val('SELECT 1 FROM bookings WHERE id=?', [$bid]) && !DB::val('SELECT 1 FROM booking_items WHERE booking_id=?', [$bid]) && !DB::val('SELECT 1 FROM sales WHERE booking_id=?', [$bid]), 'reservasi, item, dan transaksi drafnya terhapus');
+t(Stock::onHand($bahan) > $bahanBefore, 'pemakaian bahan dikembalikan ke stok');
+
+// pelanggan dengan akun login, poin, reservasi, dan transaksi
+Customers::register('Uji Akun', '081377770004', null, 'rahasia1', 'ujiakun');
+$cuc = (int)DB::val("SELECT id FROM customers WHERE phone='081377770004'"); $cuu = (int)DB::val('SELECT user_id FROM customers WHERE id=?', [$cuc]);
+Customers::loyalty($cuc, 40, 'uji', 'uji:hapus:1');
+$bk2 = Booking::create(['customer_id' => $cuc, 'items' => [['service_id' => $jp]], 'date' => $tmr, 'time' => '10:00', 'source' => 'kasir']);
+$s2 = Pos::newWalkin($kasir, $cuc);
+$s2 = Pos::update((int)$s2['id'], ['lines' => [['type' => 'product', 'ref_id' => $prod, 'qty' => 1]]], false);
+$p2 = Pos::pay((int)$s2['id'], ['method' => 'cash', 'received' => 100000], 'idem-cust-1', $kasir);
+$pv = Deleter::preview('customer', $cuc);
+$fx = json_encode($pv['effects'], JSON_UNESCAPED_UNICODE);
+t($pv['label'] === 'HAPUS' && str_contains($fx, 'Akun masuk') && str_contains($fx, '1 reservasi dan 1 transaksi') && str_contains($fx, 'Pelanggan Umum') && $pv['warnings'] !== [], 'pratinjau pelanggan: akun, riwayat → Pelanggan Umum, peringatan reservasi belum selesai');
+Deleter::run('customer', $cuc, 'uji hapus pelanggan', 'HAPUS');
+$umum = Customers::umumId(false);
+t(!DB::val('SELECT 1 FROM customers WHERE id=?', [$cuc]) && !DB::val('SELECT 1 FROM users WHERE id=?', [$cuu]) && !DB::val('SELECT 1 FROM loyalty_moves WHERE customer_id=?', [$cuc]), 'pelanggan, akun login, dan poinnya terhapus');
+t($umum > 0 && (int)DB::val('SELECT customer_id FROM bookings WHERE id=?', [(int)$bk2['id']]) === $umum && Booking::get((int)$bk2['id'])['customer_name'] === 'Pelanggan Umum', 'reservasi dipertahankan atas nama Pelanggan Umum');
+t(DB::val('SELECT customer_id FROM sales WHERE id=?', [(int)$s2['id']]) === null && $p2['receipt_no'] === DB::val('SELECT receipt_no FROM sales WHERE id=?', [(int)$s2['id']]), 'transaksi dipertahankan tanpa nama (Umum)');
+t(array_filter(Customers::search('Umum'), fn($c) => (int)$c['id'] === $umum) === [] && array_filter(Customers::search(''), fn($c) => (int)$c['id'] === $umum) === [], 'Pelanggan Umum tidak muncul di pencarian/daftar');
+t(throws(fn() => Deleter::preview('customer', $umum), 'penampung') !== null, 'penampung tidak bisa dihapus');
+t(throws(fn() => Deleter::run('customer', $cuc, 'lagi', 'HAPUS'), 'tidak ditemukan') !== null, 'hapus dua kali ditolak');
+
+// mutasi kas
+$acc = Cash::accountFor('cash'); $bank = Cash::accountFor('transfer');
+$mv = Cash::add(['account_id' => $acc, 'kind' => 'in', 'category' => 'setoran_modal', 'amount' => 500000, 'note' => 'modal uji']);
+$bal0 = Cash::balance($acc);
+t(str_contains(json_encode(Deleter::preview('cash', $mv)['effects']), 'berkurang'), 'pratinjau kas: saldo akun berkurang');
+Deleter::run('cash', $mv, 'uji hapus mutasi', 'HAPUS');
+t(Cash::balance($acc) === $bal0 - 500000, 'mutasi manual terhapus, saldo kembali');
+Cash::transfer($acc, $bank, 1000, 'uji transfer', $D);
+$tr = (int)DB::val("SELECT id FROM cash_movements WHERE category='transfer' ORDER BY id LIMIT 1");
+$trOut = Deleter::preview('cash', $tr);
+t(str_contains($trOut['effects'][0], 'kedua sisinya'), 'transfer antarakun: kedua sisi dihapus bersamaan');
+Deleter::run('cash', $tr, 'uji transfer', 'HAPUS');
+t((int)DB::val("SELECT COUNT(*) FROM cash_movements WHERE category='transfer'") === 0, 'kedua sisi transfer terhapus');
+$sell = (int)DB::val("SELECT id FROM cash_movements WHERE category='selisih_kas' LIMIT 1");
+t(throws(fn() => Deleter::preview('cash', $sell), 'tutup kas') !== null, 'selisih tutup kas tidak bisa dihapus');
+$ref = (int)DB::val("SELECT id FROM cash_movements WHERE ref_type='sale' LIMIT 1");
+t($ref > 0 && throws(fn() => Deleter::preview('cash', $ref), 'penjualan') !== null, 'mutasi dari penjualan tidak bisa dihapus langsung');
+
+// stok masuk & penyesuaian
+$on0 = Stock::onHand($prod); $cash0 = Cash::balance($acc);
+Stock::purchase($prod, 5, 50000, $acc, 'beli uji');
+$mid = (int)DB::val("SELECT MAX(id) FROM stock_moves WHERE move_type='purchase'");
+t((int)DB::val("SELECT amount FROM cash_movements WHERE ref_type='stock' AND ref_id=?", [$mid]) === 250000, 'pembelian stok tercatat di kas dan tertaut ke catatan stoknya');
+t(throws(fn() => Deleter::run('cash', (int)DB::val("SELECT id FROM cash_movements WHERE ref_type='stock' AND ref_id=?", [$mid]), 'uji', 'HAPUS'), 'Kartu Stok') !== null, 'mutasi kas dari pembelian stok dihapus lewat Kartu Stok');
+Deleter::run('stock', $mid, 'uji hapus pembelian', 'HAPUS');
+t(Stock::onHand($prod) === $on0 && Cash::balance($acc) === $cash0, 'stok dan kas pembelian kembali seperti semula');
+Stock::adjust($prod, $on0 + 3, 'uji penyesuaian'); $adj = (int)DB::val("SELECT MAX(id) FROM stock_moves WHERE move_type='adjust'");
+Deleter::run('stock', $adj, 'uji hapus penyesuaian', 'HAPUS');
+t(Stock::onHand($prod) === $on0, 'penyesuaian stok terhapus');
+$sm = (int)DB::val("SELECT id FROM stock_moves WHERE move_type='sale' LIMIT 1");
+t($sm > 0 && throws(fn() => Deleter::preview('stock', $sm), 'transaksinya') !== null, 'catatan penjualan stok tidak bisa dihapus langsung');
+t(throws(fn() => Deleter::preview('type-salah', 1), 'tidak dikenal') !== null, 'jenis data tidak dikenal ditolak');
+t((int)DB::val("SELECT COUNT(*) FROM audit_log WHERE action IN ('booking.delete','customer.delete','cash.delete','stock.delete')") === 6, 'setiap penghapusan tercatat di log audit (6)');
+
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

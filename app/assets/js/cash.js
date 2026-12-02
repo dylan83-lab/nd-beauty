@@ -30,10 +30,11 @@ async function mutasi(el) {
     <div class="row" style="margin-bottom:12px"><button class="btn sm ok" id="mIn">+ Uang Masuk</button><button class="btn sm bad" id="mOut">− Uang Keluar</button><button class="btn sm gold" id="mTr">⇄ Transfer Antarakun</button></div>
     <div class="toolbar"><div><label class="f">Dari</label><input type="date" class="in" id="fd" value="${f.from}"></div><div><label class="f">Sampai</label><input type="date" class="in" id="td" value="${f.to}"></div>
       <div><label class="f">Akun</label><select class="in" id="fa"><option value="">Semua</option>${a.accounts.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div></div>
-    <div class="tbl-wrap"><table class="tbl stack-m"><thead><tr><th>Tanggal</th><th>Akun</th><th>Kategori</th><th>Keterangan</th><th class="r">Masuk</th><th class="r">Keluar</th><th>Petugas</th></tr></thead><tbody id="mrows"></tbody></table></div>`;
+    <div class="tbl-wrap"><table class="tbl stack-m"><thead><tr><th>Tanggal</th><th>Akun</th><th>Kategori</th><th>Keterangan</th><th class="r">Masuk</th><th class="r">Keluar</th><th>Petugas</th><th></th></tr></thead><tbody id="mrows"></tbody></table></div>`;
   const load = async () => {
     const r = await api('cash.list', { from: $('#fd').value, to: $('#td').value, account: $('#fa').value });
-    $('#mrows').innerHTML = r.rows.map(m => `<tr><td>${esc(m.mv_date)}</td><td>${esc(m.account_name)}</td><td>${esc(a.cats[m.category] || m.category)}</td><td>${esc(m.note)}</td><td class="r" style="color:var(--ok)">${m.kind === 'in' ? rp(m.amount) : ''}</td><td class="r" style="color:var(--bad)">${m.kind === 'out' ? rp(m.amount) : ''}</td><td>${esc(m.user_name || '')}</td></tr>`).join('') || '<tr><td colspan="7" class="empty">Tidak ada mutasi.</td></tr>';
+    $('#mrows').innerHTML = r.rows.map(m => `<tr><td>${esc(m.mv_date)}</td><td>${esc(m.account_name)}</td><td>${esc(a.cats[m.category] || m.category)}</td><td>${esc(m.note)}</td><td class="r" style="color:var(--ok)">${m.kind === 'in' ? rp(m.amount) : ''}</td><td class="r" style="color:var(--bad)">${m.kind === 'out' ? rp(m.amount) : ''}</td><td>${esc(m.user_name || '')}</td><td class="r">${m.can_delete ? `<button class="btn sm bad" data-dm="${m.id}">Hapus</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="empty">Tidak ada mutasi.</td></tr>';
+    $$('[data-dm]').forEach(b => b.onclick = () => hapusData('cash', +b.dataset.dm, () => show()));
   };
   ['fd', 'td', 'fa'].forEach(i => $('#' + i).onchange = () => load().catch(fail)); load().catch(fail);
   const mv = kind => {

@@ -406,7 +406,7 @@ final class Pos
      * Hapus transaksi beserta seluruh akibatnya (mutasi kas, stok, poin, status bayar reservasi) seolah tidak pernah terjadi.
      * Hanya admin; wajib alasan dan konfirmasi mengetik nomor struk. Jejaknya tersimpan di log audit.
      */
-    public static function deleteSale(int $saleId, string $reason, string $confirm): array
+    public static function deleteSale(int $saleId, string $reason, ?string $confirm): array
     {
         $reason = trim($reason);
         if (mb_strlen($reason) < 3) throw new UserError('Alasan penghapusan wajib diisi.');
@@ -414,7 +414,7 @@ final class Pos
             $s = DB::one('SELECT * FROM sales WHERE id=?' . DB::forUpdate(), [$saleId]);
             if (!$s) throw new UserError('Transaksi tidak ditemukan atau sudah dihapus.');
             $label = $s['receipt_no'] ?: 'HAPUS';
-            if (trim($confirm) !== $label) throw new UserError('Konfirmasi tidak cocok. Ketik ' . $label . ' persis seperti tertulis.');
+            if ($confirm !== null && trim($confirm) !== $label) throw new UserError('Konfirmasi tidak cocok. Ketik ' . $label . ' persis seperti tertulis.');
             $pv = self::deletePreview($saleId);
             $rids = self::refundIds($saleId);
             $in = $rids ? implode(',', $rids) : '0';

@@ -329,8 +329,8 @@ function api_routes(): array
         }
         return ['rows' => $rows];
     }];
-    $R['sale.delete_preview'] = ['GET', 'sale_delete', fn($in, $q) => ['preview' => Pos::deletePreview((int)($q['id'] ?? 0))]];
-    $R['sale.delete'] = ['POST', 'sale_delete', fn($in) => ['deleted' => Pos::deleteSale((int)($in['id'] ?? 0), (string)($in['reason'] ?? ''), (string)($in['confirm'] ?? ''))]];
+    $R['data.delete_preview'] = ['GET', 'data_delete', fn($in, $q) => ['preview' => Deleter::preview((string)($q['type'] ?? ''), (int)($q['id'] ?? 0))]];
+    $R['data.delete'] = ['POST', 'data_delete', fn($in) => ['deleted' => Deleter::run((string)($in['type'] ?? ''), (int)($in['id'] ?? 0), (string)($in['reason'] ?? ''), (string)($in['confirm'] ?? ''))]];
     $R['pos.refund_process'] = ['POST', 'refund_approve', fn($in) => Pos::processRequest((int)$in['id'], !empty($in['approve']), (string)($in['note'] ?? ''), (int)Auth::id())];
 
     // ---------------- Struk & cetak ----------------
@@ -371,7 +371,9 @@ function api_routes(): array
     $R['cash.accounts'] = ['GET', 'cash_mutation', fn() => ['accounts' => Cash::accounts(), 'cats' => Cash::CATS]];
     $R['cash.list'] = ['GET', 'cash_mutation', function ($in, $q) {
         $f = (string)($q['from'] ?? today()); $t = (string)($q['to'] ?? today());
-        return ['rows' => Cash::movements($f, $t, !empty($q['account']) ? (int)$q['account'] : null)];
+        $rows = Cash::movements($f, $t, !empty($q['account']) ? (int)$q['account'] : null);
+        if (Auth::can('data_delete')) foreach ($rows as &$r) $r['can_delete'] = Deleter::cashBlock($r) === null;
+        return ['rows' => $rows];
     }];
     $R['cash.move'] = ['POST', 'cash_mutation', function ($in) {
         $cat = (string)($in['category'] ?? 'lainnya');
@@ -393,7 +395,11 @@ function api_routes(): array
 
     // ---------------- Stok ----------------
     $R['stock.list'] = ['GET', 'stock_view', fn() => ['rows' => Stock::list(), 'accounts' => DB::all('SELECT id, name FROM accounts WHERE active=1')]];
-    $R['stock.card'] = ['GET', 'stock_view', fn($in, $q) => ['rows' => Stock::card((int)$q['id'])]];
+    $R['stock.card'] = ['GET', 'stock_view', function ($in, $q) {
+        $rows = Stock::card((int)$q['id']);
+        if (Auth::can('data_delete')) foreach ($rows as &$r) $r['can_delete'] = in_array($r['move_type'], Deleter::STOCK_DELETABLE, true);
+        return ['rows' => $rows];
+    }];
     $R['stock.purchase'] = ['POST', 'stock_manage', function ($in) { Stock::purchase((int)$in['product_id'], (float)$in['qty'], (int)($in['unit_cost'] ?? 0), !empty($in['account_id']) ? (int)$in['account_id'] : null, (string)($in['note'] ?? '')); rev_bump(); return []; }];
     $R['stock.adjust'] = ['POST', 'stock_manage', function ($in) { Stock::adjust((int)$in['product_id'], (float)$in['on_hand'], (string)($in['reason'] ?? '')); rev_bump(); return []; }];
 

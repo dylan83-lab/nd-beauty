@@ -45,6 +45,11 @@ function drawBody() {
     $$('[data-open]').forEach(x => x.onclick = () => openSale({ booking_id: +x.dataset.open }));
   } else if (P.tab === 's') {
     b.innerHTML = `<div class="tile-grid">${P.cat.services.map(s => `<button class="tile" data-add="service" data-id="${s.id}"><b>${esc(s.name)}</b><span>${s.price_from ? 'Mulai ' : ''}${rp(s.price)}</span></button>`).join('')}</div>`;
+  } else if (P.tab === 'o') {
+    const ps = P.cat.promos || [], off = P.cat.promos_off || [];
+    b.innerHTML = ps.length
+      ? `<div class="tile-grid">${ps.map(s => `<button class="tile" data-add="promo" data-id="${s.id}"><b>🎁 ${esc(s.label)}</b><span>${rp(s.price)}</span><small>${s.normal ? '<s>' + rp(s.normal) + '</s> · ' : ''}s/d ${esc(s.ends.slice(8, 10) + '/' + s.ends.slice(5, 7))}</small></button>`).join('')}</div><small class="mut">Harga promo otomatis. Diskon member tidak berlaku pada promo kecuali paket member mengizinkan digabung promo.</small>`
+      : `<div class="empty card">Tidak ada promo yang berlaku hari ini.${off.length ? '<br><small>' + off.map(o => esc(o.name) + ': ' + esc(o.why)).join('<br>') + '</small>' : ''}<br><small class="mut">Admin mengatur di Pengaturan → Promo: promo harus berstatus <b>Aktif</b> dan periodenya mencakup hari ini.</small></div>`;
   } else if (P.tab === 'p') {
     b.innerHTML = `<div class="tile-grid">${P.cat.products.map(s => `<button class="tile" data-add="product" data-id="${s.id}" ${s.stock <= 0 ? 'disabled style="opacity:.5"' : ''}><b>${esc(s.name)}</b><span>${rp(s.price)}</span><small>Stok ${s.stock}</small></button>`).join('') || '<div class="empty card">Belum ada produk dijual.</div>'}</div>`;
   } else if (P.tab === 'm') {
@@ -123,7 +128,7 @@ function qty(id, d) { const s = P.sale; saveSale({ lines: s.items.map(i => ({ id
 function addLine(type, id) {
   if (!P.sale) { toast('Mulai transaksi dahulu (pilih antrean atau Transaksi Baru).'); return; }
   if (type === 'member' && !P.sale.customer) { toast('Pilih pelanggan dahulu.', 'bad'); return; }
-  const ex = type === 'product' ? P.sale.items.find(i => i.item_type === 'product' && i.ref_id == id) : null;
+  const ex = type === 'product' ? P.sale.items.find(i => i.item_type === 'product' && i.ref_id == id) : type === 'promo' ? P.sale.items.find(i => i.promo_item_id == id && !i.locked) : null;
   const lines = linesOf(P.sale).map(l => ex && l.id === ex.id ? { ...l, qty: l.qty + 1 } : l);
   if (!ex) lines.push({ type, ref_id: id, qty: 1 });
   saveSale({ lines }); toast('Ditambahkan', 'ok');
@@ -204,5 +209,5 @@ $$('#ptabs button').forEach(b => b.onclick = () => { P.tab = b.dataset.t; drawBo
   await Promise.all([loadCash(), loadCatalog(), loadQueue()]);
   drawBody();
   if (PRE_BOOKING) openSale({ booking_id: PRE_BOOKING });
-  livePoll(() => { loadQueue(); if (P.sale && !P.sale.paid_at && P.sale.booking_id) api('pos.get', { id: P.sale.id }).then(r => { if (JSON.stringify(r.sale.booking) !== JSON.stringify(P.sale.booking)) { P.sale = r.sale; renderCart(); } }).catch(() => { }); }, 4000);
+  livePoll(() => { loadCatalog().then(() => { if (['o', 'p', 's'].includes(P.tab)) drawBody(); }); loadQueue(); if (P.sale && !P.sale.paid_at && P.sale.booking_id) api('pos.get', { id: P.sale.id }).then(r => { if (JSON.stringify(r.sale.booking) !== JSON.stringify(P.sale.booking)) { P.sale = r.sale; renderCart(); } }).catch(() => { }); }, 4000);
 })();

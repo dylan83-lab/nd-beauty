@@ -16,7 +16,7 @@ const addDays = (s, n) => { const d = new Date(s + 'T12:00:00'); d.setDate(d.get
 const url = p => ND.base + '/' + p.replace(/^\//, '');
 
 /** Endpoint baca (GET). Selain ini dikirim sebagai POST dengan token CSRF. */
-const READ_API = /^(slots|queue|poll|book\.catalog|booking\.mine|work\.(list|materials)|att\.(today|mine|list)|corr\.list|cust\.(search|get)|pos\.(catalog|queue|get|receipts|refund_list)|cash\.(status|accounts|list|sessions)|stock\.(list|card)|sched\.get|dash|report|crud\.list|settings\.get|svc\.detail|promo\.list|receipt\.(list|get|test|sample))$/;
+const READ_API = /^(slots|queue|poll|book\.catalog|booking\.mine|work\.(list|materials)|att\.(today|mine|list)|corr\.list|cust\.(search|get)|pos\.(catalog|queue|get|receipts|refund_list)|cash\.(status|accounts|list|sessions)|stock\.(list|card)|sched\.get|dash|report|crud\.list|settings\.get|svc\.detail|promo\.list|receipt\.(list|get|test|sample)|sale\.delete_preview)$/;
 async function api(name, data, method) {
   method = method || (READ_API.test(name) ? 'GET' : 'POST');
   let u = url('api/' + name), opt = { method, headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };

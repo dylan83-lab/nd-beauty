@@ -287,6 +287,7 @@ function api_routes(): array
             'plans' => DB::all('SELECT id, name, price, discount_pct FROM membership_plans WHERE active=1'),
             'accounts' => DB::all("SELECT id, name, type FROM accounts WHERE active=1 ORDER BY id"),
             'manual_max_pct' => (int)S('manual_disc_max_pct', '10'), 'point_value' => (int)S('point_value', '100'),
+            'promos' => Pos::promosToday(), 'promos_off' => Pos::promosOff(),
         ];
     }];
     $R['pos.queue'] = ['GET', 'pos', function () {
@@ -328,6 +329,8 @@ function api_routes(): array
         }
         return ['rows' => $rows];
     }];
+    $R['sale.delete_preview'] = ['GET', 'sale_delete', fn($in, $q) => ['preview' => Pos::deletePreview((int)($q['id'] ?? 0))]];
+    $R['sale.delete'] = ['POST', 'sale_delete', fn($in) => ['deleted' => Pos::deleteSale((int)($in['id'] ?? 0), (string)($in['reason'] ?? ''), (string)($in['confirm'] ?? ''))]];
     $R['pos.refund_process'] = ['POST', 'refund_approve', fn($in) => Pos::processRequest((int)$in['id'], !empty($in['approve']), (string)($in['note'] ?? ''), (int)Auth::id())];
 
     // ---------------- Struk & cetak ----------------
@@ -349,7 +352,7 @@ function api_routes(): array
         $s = !empty($q['no']) ? Pos::receiptByNo((string)$q['no']) : Pos::view((int)($q['id'] ?? 0));
         if (!$s || empty($s['receipt_no'])) throw new UserError('Struk tidak ditemukan.');
         $phone = preg_replace('/^0/', '62', (string)($s['customer']['phone'] ?? ''));
-        return ['receipt' => ['no' => $s['receipt_no'], 'phone' => $phone] + Receipt::package(Receipt::blocks($s))];
+        return ['receipt' => ['id' => (int)$s['id'], 'no' => $s['receipt_no'], 'phone' => $phone] + Receipt::package(Receipt::blocks($s))];
     }];
     $R['receipt.test'] = ['GET', 'receipt', fn() => ['receipt' => Receipt::package(Receipt::testBlocks())]];
     $R['receipt.sample'] = ['GET', 'settings', fn() => ['receipt' => Receipt::package(Receipt::blocks(Receipt::sampleSale()))]];

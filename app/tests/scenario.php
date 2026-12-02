@@ -223,5 +223,66 @@ DB::exec('UPDATE users SET active=0 WHERE id=?', [$ru]);
 t($ask('ratna', '10.0.0.8') === null, 'akun nonaktif tidak bisa meminta reset');
 DB::exec('UPDATE users SET active=1 WHERE id=?', [$ru]);
 
+echo "== 13. Promo di kasir ==\n";
+as_user('kasir'); $kasir = (int)Auth::id();
+Cash::open($kasir, 0);
+$cn = Customers::findOrCreate('Uji Hapus', '081377770001');
+$planId = (int)DB::val('SELECT id FROM membership_plans ORDER BY id LIMIT 1');
+Customers::activate($cn, $planId); // member 5%, tidak digabung promo
+t(count(Pos::promosToday()) === 8 && Pos::promosToday()[0]['price'] === 89000, 'promo aktif berlaku hari ini muncul di katalog kasir (8 item)');
+DB::exec("UPDATE promos SET status='draft'");
+t(Pos::promosToday() === [] && str_contains(json_encode(Pos::promosOff()), 'Draf'), 'promo draf tidak muncul; alasannya dijelaskan');
+DB::exec("UPDATE promos SET status='active', ends=?", [date('Y-m-d', strtotime('-1 day', now_ts()))]);
+t(Pos::promosToday() === [] && str_contains(json_encode(Pos::promosOff()), 'berakhir'), 'promo kedaluwarsa tidak muncul; alasannya dijelaskan');
+DB::exec("UPDATE promos SET ends=?", [date('Y-m-d', strtotime('+5 days', now_ts()))]);
+$w = Pos::newWalkin($kasir, $cn);
+DB::exec("UPDATE promos SET status='draft'");
+t(throws(fn() => Pos::update((int)$w['id'], ['lines' => [['type' => 'promo', 'ref_id' => $pi, 'qty' => 1]]], false), 'tidak berlaku') !== null, 'promo draf tidak bisa ditambahkan ke transaksi');
+DB::exec("UPDATE promos SET status='active'");
+$stockBefore = Stock::onHand($prod); $cashBefore = Cash::balance(Cash::accountFor('cash'));
+$w = Pos::update((int)$w['id'], ['lines' => [['type' => 'promo', 'ref_id' => $pi, 'qty' => 2], ['type' => 'product', 'ref_id' => $prod, 'qty' => 1]]], false);
+$pl = array_values(array_filter($w['items'], fn($i) => $i['promo_item_id'] !== null))[0];
+t((int)$pl['price'] === 89000 && (int)$pl['qty'] === 2 && str_ends_with($pl['name'], '(Promo)'), 'baris promo memakai harga promo Rp89.000 × 2');
+$w = Pos::update((int)$w['id'], ['lines' => array_map(fn($i) => ['id' => $i['id'], 'qty' => $i['qty'], 'price' => 1], $w['items'])], false);
+$pl = array_values(array_filter($w['items'], fn($i) => $i['promo_item_id'] !== null))[0];
+t((int)$pl['price'] === 89000, 'harga baris promo tidak bisa diubah dari klien');
+t((int)$w['disc_member'] === 4250 && (int)$w['total'] === 178000 + 85000 - 4250, 'diskon member tidak berlaku pada promo (hanya produk): total ' . $w['total']);
+$paid3 = Pos::pay((int)$w['id'], ['method' => 'cash', 'received' => 300000], 'idem-promo-1', $kasir);
+t($paid3['status'] === 'paid' && (int)$paid3['points_earned'] === 25, 'bayar transaksi promo; poin member +25');
+
+echo "== 14. Hapus transaksi (admin) ==\n";
+as_user('admin');
+$pv = Pos::deletePreview((int)$w['id']);
+t($pv['cash_in'] === 258750 && $pv['points_change'] === -25 && $pv['stock'][0]['restore'] === 1.0, 'pratinjau menjelaskan akibat: kas −258.750, poin −25, stok +1');
+t(throws(fn() => Pos::deleteSale((int)$w['id'], '', $paid3['receipt_no']), 'Alasan') !== null, 'tanpa alasan ditolak');
+t(throws(fn() => Pos::deleteSale((int)$w['id'], 'uji', 'INV-SALAH'), 'Konfirmasi tidak cocok') !== null, 'nomor struk konfirmasi salah ditolak');
+t(DB::val('SELECT 1 FROM sales WHERE id=?', [(int)$w['id']]) !== null, 'transaksi tetap ada setelah penolakan');
+Pos::deleteSale((int)$w['id'], 'transaksi uji coba', $paid3['receipt_no']);
+t(!DB::val('SELECT 1 FROM sales WHERE id=?', [(int)$w['id']]) && !DB::val('SELECT 1 FROM sale_items WHERE sale_id=?', [(int)$w['id']]), 'transaksi & baris item terhapus');
+t(Cash::balance(Cash::accountFor('cash')) === $cashBefore && Stock::onHand($prod) === $stockBefore, 'mutasi kas dan stok kembali seperti semula');
+t((int)Customers::get($cn)['points'] === 0, 'poin pelanggan kembali');
+t((int)DB::val("SELECT COUNT(*) FROM audit_log WHERE action='sale.delete' AND detail LIKE '%transaksi uji coba%'") === 1, 'penghapusan tercatat di log audit beserta alasannya');
+t(throws(fn() => Pos::deleteSale((int)$w['id'], 'lagi', $paid3['receipt_no']), 'tidak ditemukan') !== null, 'hapus dua kali ditolak');
+
+// transaksi berasal dari reservasi + sudah ada refund sebagian
+$pv = Pos::deletePreview((int)$sale['id']);
+t($pv['refunds'] === 1 && $pv['cash_refund_out'] > 0 && $pv['booking'] === $b['code'], 'pratinjau transaksi reservasi memuat refund & kode reservasi');
+Pos::deleteSale((int)$sale['id'], 'uji hapus transaksi reservasi', $paid['receipt_no']);
+t(Booking::get($bid)['pay_status'] === 'unpaid', 'reservasi kembali "belum dibayar"');
+t((int)DB::val('SELECT COUNT(*) FROM refunds WHERE sale_id=?', [(int)$sale['id']]) === 0 && (int)DB::val("SELECT COUNT(*) FROM cash_movements WHERE ref_type IN ('sale','refund') AND ref_id=?", [(int)$sale['id']]) === 0, 'refund dan mutasinya ikut terhapus');
+t(Stock::onHand($prod) === 10.0, 'stok shampoo kembali 10 (penjualan & retur sama-sama dihapus)');
+$again = Pos::forBooking($bid, $kasir);
+t($again['status'] === 'open' && (int)$again['id'] !== (int)$sale['id'], 'reservasi bisa dibayar ulang (transaksi baru)');
+
+// transaksi pembelian membership
+$cm = Customers::findOrCreate('Uji Member', '081377770002');
+$ms = Pos::newWalkin($kasir, $cm);
+$ms = Pos::update((int)$ms['id'], ['lines' => [['type' => 'member', 'ref_id' => $planId, 'qty' => 1]]], false);
+$mp = Pos::pay((int)$ms['id'], ['method' => 'cash', 'received' => 0], 'idem-member-1', $kasir);
+t((int)Customers::get($cm)['plan_id'] === $planId, 'pembelian membership mengaktifkan keanggotaan');
+t(Pos::deletePreview((int)$ms['id'])['members'] !== [], 'pratinjau menyebut keanggotaan yang akan dicabut');
+Pos::deleteSale((int)$ms['id'], 'uji membership', $mp['receipt_no']);
+t(Customers::get($cm)['plan_id'] === null, 'keanggotaan dicabut saat transaksinya dihapus');
+
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

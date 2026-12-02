@@ -109,7 +109,7 @@ final class Pos
                         if (!$it) continue;
                         $keep[] = (int)$it['id'];
                         $upd = ['qty' => $it['locked'] ? 1 : $qty];
-                        if ($it['item_type'] === 'service' && isset($ln['price']) && DB::val('SELECT price_from FROM services WHERE id=?', [(int)$it['ref_id']])) {
+                        if ($it['item_type'] === 'service' && $it['promo_item_id'] === null && isset($ln['price']) && DB::val('SELECT price_from FROM services WHERE id=?', [(int)$it['ref_id']])) {
                             $np = max(0, (int)$ln['price']);
                             if ($np !== (int)$it['price']) { $upd['price'] = $np; audit('sale.price', 'sale', $saleId, $it['name'] . ' ' . $it['price'] . '->' . $np); }
                         }
@@ -125,6 +125,9 @@ final class Pos
                             if (!$sv) throw new UserError('Layanan tidak ditemukan.');
                             $price = (int)$sv['price_from'] && isset($ln['price']) ? max(0, (int)$ln['price']) : (int)$sv['price'];
                             $keep[] = DB::insert('sale_items', ['sale_id' => $saleId, 'item_type' => 'service', 'ref_id' => $sv['id'], 'name' => $sv['name'], 'price' => $price, 'qty' => $qty, 'locked' => 0]);
+                        } elseif ($type === 'promo') { // harga promo dibekukan dari data promo (bukan dari kiriman klien)
+                            $pi = self::promoItem((int)($ln['ref_id'] ?? 0));
+                            $keep[] = DB::insert('sale_items', ['sale_id' => $saleId, 'item_type' => 'service', 'ref_id' => (int)$pi['is_package'] === 1 || $pi['service_id'] === null ? null : (int)$pi['service_id'], 'promo_item_id' => (int)$pi['id'], 'name' => $pi['label'] . ' (Promo)', 'price' => (int)$pi['promo_price'], 'qty' => $qty, 'locked' => 0]);
                         } elseif ($type === 'member') {
                             $pl = DB::one('SELECT * FROM membership_plans WHERE id=? AND active=1', [(int)($ln['ref_id'] ?? 0)]);
                             if (!$pl) throw new UserError('Paket membership tidak ditemukan.');
@@ -328,6 +331,118 @@ final class Pos
             audit('refund.done', 'sale', $saleId, rp($amount) . ' ' . $reason);
             rev_bump();
             return $rid;
+        });
+    }
+
+    // ---------- Promo di kasir ----------
+    /** Item promo yang berlaku hari ini (promo aktif, periode mencakup hari ini) — dijual dengan harga promo. */
+    public static function promosToday(): array
+    {
+        $out = [];
+        foreach (DB::all("SELECT * FROM promos WHERE status='active' AND starts<=? AND ends>=? ORDER BY id", [today(), today()]) as $p) {
+            foreach (DB::all('SELECT * FROM promo_items WHERE promo_id=? AND promo_price>0 ORDER BY id', [$p['id']]) as $it) {
+                $out[] = ['id' => (int)$it['id'], 'label' => $it['label'], 'info' => $it['info'], 'price' => (int)$it['promo_price'], 'normal' => (int)$it['normal_price'], 'promo' => $p['name'], 'ends' => $p['ends'], 'package' => (int)$it['is_package']];
+            }
+        }
+        return $out;
+    }
+
+    /** Alasan promo yang belum tampil di kasir (draf / belum mulai / sudah berakhir), supaya admin tahu apa yang perlu diubah. */
+    public static function promosOff(): array
+    {
+        $out = [];
+        foreach (DB::all("SELECT * FROM promos WHERE status<>'ended' ORDER BY id DESC LIMIT 6") as $p) {
+            $why = $p['status'] === 'draft' ? 'masih Draf (belum diaktifkan)' : ($p['starts'] > today() ? 'baru mulai ' . tgl_id($p['starts'], false) : ($p['ends'] < today() ? 'masa berlaku berakhir ' . tgl_id($p['ends'], false) : ''));
+            if ($why !== '') $out[] = ['name' => $p['name'], 'why' => $why];
+        }
+        return $out;
+    }
+
+    public static function promoItem(int $id): array
+    {
+        $it = DB::one("SELECT pi.* FROM promo_items pi JOIN promos p ON p.id=pi.promo_id WHERE pi.id=? AND p.status='active' AND p.starts<=? AND p.ends>=? AND pi.promo_price>0", [$id, today(), today()]);
+        if (!$it) throw new UserError('Promo tidak berlaku hari ini (belum aktif atau sudah berakhir).');
+        return $it;
+    }
+
+    // ---------- Hapus transaksi (admin) ----------
+    private static function refundIds(int $saleId): array { return array_map('intval', array_column(DB::all('SELECT id FROM refunds WHERE sale_id=?', [$saleId]), 'id')); }
+
+    private static function loyaltyKeys(int $saleId, array $rids): array
+    {
+        $k = ['earn:' . $saleId, 'redeem:' . $saleId];
+        foreach ($rids as $r) { $k[] = 'refund-earn:' . $r; $k[] = 'refund-used:' . $r; }
+        return $k;
+    }
+
+    /** Akibat menghapus transaksi ini — ditampilkan kepada admin sebelum memutuskan. */
+    public static function deletePreview(int $saleId): array
+    {
+        $s = self::view($saleId);
+        $rids = self::refundIds($saleId);
+        $in = $rids ? implode(',', $rids) : '0';
+        $cash = DB::one("SELECT m.amount, m.cash_session_id, a.name FROM cash_movements m JOIN accounts a ON a.id=m.account_id WHERE m.ref_type='sale' AND m.ref_id=?", [$saleId]);
+        $refOut = (int)DB::val("SELECT COALESCE(SUM(amount),0) FROM cash_movements WHERE ref_type='refund' AND ref_id IN ($in)");
+        $sess = $cash && $cash['cash_session_id'] ? DB::one('SELECT id, status FROM cash_sessions WHERE id=?', [(int)$cash['cash_session_id']]) : null;
+        $stock = [];
+        foreach (DB::all("SELECT p.name, SUM(m.qty) AS qty FROM stock_moves m JOIN products p ON p.id=m.product_id WHERE (m.ref_type='sale' AND m.ref_id=?) OR (m.ref_type='refund' AND m.ref_id IN ($in)) GROUP BY p.name", [$saleId]) as $r) {
+            if ((float)$r['qty'] != 0.0) $stock[] = ['name' => $r['name'], 'restore' => -(float)$r['qty']];
+        }
+        $keys = self::loyaltyKeys($saleId, $rids);
+        $pts = (int)DB::val('SELECT COALESCE(SUM(points),0) FROM loyalty_moves WHERE uniq_key IN (' . implode(',', array_fill(0, count($keys), '?')) . ')', $keys);
+        $members = [];
+        if ($s['paid_at'] !== null) foreach ($s['items'] as $i) if ($i['item_type'] === 'member') $members[] = $i['name'];
+        return [
+            'id' => $saleId, 'receipt_no' => $s['receipt_no'], 'status' => $s['status'], 'paid_at' => $s['paid_at'], 'total' => (int)$s['total'], 'method_label' => $s['method_label'],
+            'customer' => $s['customer']['name'] ?? null, 'booking' => $s['booking']['code'] ?? null, 'refunds' => count($rids),
+            'items' => array_map(fn($i) => ['name' => $i['name'], 'qty' => (int)$i['qty'], 'net' => (int)$i['net']], $s['items']),
+            'cash_in' => $cash ? (int)$cash['amount'] : 0, 'cash_account' => $cash['name'] ?? null, 'cash_refund_out' => $refOut,
+            'session_id' => $sess ? (int)$sess['id'] : null, 'session_closed' => $sess && $sess['status'] === 'closed',
+            'stock' => $stock, 'points_change' => -$pts, 'members' => $members,
+        ];
+    }
+
+    /**
+     * Hapus transaksi beserta seluruh akibatnya (mutasi kas, stok, poin, status bayar reservasi) seolah tidak pernah terjadi.
+     * Hanya admin; wajib alasan dan konfirmasi mengetik nomor struk. Jejaknya tersimpan di log audit.
+     */
+    public static function deleteSale(int $saleId, string $reason, string $confirm): array
+    {
+        $reason = trim($reason);
+        if (mb_strlen($reason) < 3) throw new UserError('Alasan penghapusan wajib diisi.');
+        return DB::tx(function () use ($saleId, $reason, $confirm) {
+            $s = DB::one('SELECT * FROM sales WHERE id=?' . DB::forUpdate(), [$saleId]);
+            if (!$s) throw new UserError('Transaksi tidak ditemukan atau sudah dihapus.');
+            $label = $s['receipt_no'] ?: 'HAPUS';
+            if (trim($confirm) !== $label) throw new UserError('Konfirmasi tidak cocok. Ketik ' . $label . ' persis seperti tertulis.');
+            $pv = self::deletePreview($saleId);
+            $rids = self::refundIds($saleId);
+            $in = $rids ? implode(',', $rids) : '0';
+
+            DB::exec("DELETE FROM stock_moves WHERE (ref_type='sale' AND ref_id=?) OR (ref_type='refund' AND ref_id IN ($in))", [$saleId]);
+            DB::exec("DELETE FROM cash_movements WHERE (ref_type='sale' AND ref_id=?) OR (ref_type='refund' AND ref_id IN ($in))", [$saleId]);
+
+            $keys = self::loyaltyKeys($saleId, $rids);
+            $mark = implode(',', array_fill(0, count($keys), '?'));
+            $custs = array_column(DB::all("SELECT DISTINCT customer_id FROM loyalty_moves WHERE uniq_key IN ($mark)", $keys), 'customer_id');
+            DB::exec("DELETE FROM loyalty_moves WHERE uniq_key IN ($mark)", $keys);
+            foreach ($custs as $c) Customers::syncPoints((int)$c);
+
+            if ($s['customer_id'] && $s['paid_at'] !== null) {
+                foreach (DB::all("SELECT ref_id FROM sale_items WHERE sale_id=? AND item_type='member'", [$saleId]) as $it) {
+                    DB::exec('UPDATE customers SET plan_id=NULL, member_until=NULL WHERE id=? AND plan_id=?', [$s['customer_id'], $it['ref_id']]);
+                }
+            }
+            if ($s['booking_id']) DB::update('bookings', ['pay_status' => 'unpaid'], 'id=?', [$s['booking_id']]);
+
+            if ($rids) { DB::exec("DELETE FROM refund_items WHERE refund_id IN ($in)"); DB::exec('DELETE FROM refunds WHERE sale_id=?', [$saleId]); }
+            DB::exec('DELETE FROM refund_requests WHERE sale_id=?', [$saleId]);
+            DB::exec('DELETE FROM sale_items WHERE sale_id=?', [$saleId]);
+            DB::exec('DELETE FROM sales WHERE id=?', [$saleId]);
+
+            audit('sale.delete', 'sale', $saleId, trim(($s['receipt_no'] ?: 'draf') . ' total=' . $pv['total'] . ' ' . ($s['method'] ?: '-') . ' pelanggan=' . ($pv['customer'] ?: '-') . ' | alasan: ' . $reason));
+            rev_bump();
+            return $pv;
         });
     }
 }

@@ -119,6 +119,29 @@ $x = new Client($BASE); for ($i = 0; $i < 8; $i++) $x->login($uname, 'salah');
 [$c, $j] = $x->login('uji-lain-' . $uname, 'abcd'); t($c === 422, 'akun lain tetap diproses');
 [$c, $j] = $x->login($uname, 'abcd'); t($c === 422 && str_contains($j['error'], 'Terlalu banyak'), '8 kali salah → akun ditahan 15 menit');
 
+echo "== Promo di kasir & hapus transaksi (HTTP) ==\n";
+DB::exec("UPDATE promos SET status='active', starts=?, ends=?", [date('Y-m-d', strtotime('-1 day')), date('Y-m-d', strtotime('+10 days'))]);
+[$c, $cat] = $k->req('GET', '/api/pos.catalog'); t($c === 200 && count($cat['promos']) === 8 && $cat['promos'][0]['price'] === 89000, 'katalog kasir memuat promo yang berlaku');
+$k->req('POST', '/api/cash.open', ['opening_cash' => 0]);
+[$c, $j] = $k->req('POST', '/api/pos.open', ['walkin' => true]); $sid = (int)$j['sale']['id'];
+[$c, $j] = $k->req('POST', '/api/pos.update', ['id' => $sid, 'lines' => [['type' => 'promo', 'ref_id' => 999999, 'qty' => 1]]]); t($c === 422, 'promo tidak dikenal ditolak');
+$promoId = (int)$cat['promos'][0]['id'];
+[$c, $j] = $k->req('POST', '/api/pos.update', ['id' => $sid, 'lines' => [['type' => 'promo', 'ref_id' => $promoId, 'qty' => 1]]]); t($c === 200 && (int)$j['sale']['total'] === 89000 && (int)$j['sale']['items'][0]['promo_item_id'] === $promoId, 'kasir menambah promo → total memakai harga promo');
+[$c, $j] = $k->req('POST', '/api/pos.pay', ['id' => $sid, 'method' => 'cash', 'received' => 100000, 'idem_key' => 'http-promo-1']); $rno = (string)($j['sale']['receipt_no'] ?? ''); t($c === 200 && $rno !== '', 'transaksi promo dibayar: ' . $rno);
+[$c] = $k->req('GET', '/api/sale.delete_preview?id=' . $sid); t($c === 403, 'kasir tidak boleh melihat pratinjau hapus');
+[$c] = $k->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => 'uji', 'confirm' => $rno]); t($c === 403, 'kasir tidak boleh menghapus transaksi');
+[$c] = $m->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => 'uji', 'confirm' => $rno]); t($c === 403, 'manager tidak boleh menghapus transaksi');
+[$c, $j] = $a->req('GET', '/api/sale.delete_preview?id=' . $sid); t($c === 200 && $j['preview']['cash_in'] === 89000 && $j['preview']['receipt_no'] === $rno, 'admin melihat pratinjau akibat penghapusan');
+[$c] = $a->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => '', 'confirm' => $rno]); t($c === 422, 'hapus tanpa alasan ditolak');
+[$c] = $a->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => 'transaksi uji', 'confirm' => 'SALAH']); t($c === 422, 'hapus dengan konfirmasi salah ditolak');
+[$c, $j] = $a->req('GET', '/api/receipt.list'); t(in_array($rno, array_column($j['rows'], 'receipt_no'), true), 'transaksi masih ada setelah penolakan');
+foreach ([['/s/struk', 'true', $a], ['/s/struk', 'false', $k]] as [$pg, $want, $cl]) { [$c, $j] = $cl->page($pg); t($c === 200 && str_contains($j['_raw'] ?? '', 'CAN_DELETE=' . $want), "tombol hapus di halaman struk: " . ($want === 'true' ? 'admin ada' : 'kasir tidak ada')); }
+[$c] = $a->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => 'transaksi uji', 'confirm' => $rno]); t($c === 200, 'admin menghapus transaksi');
+[$c, $j] = $a->req('GET', '/api/receipt.list'); t(!in_array($rno, array_column($j['rows'], 'receipt_no'), true), 'transaksi hilang dari daftar struk');
+[$c] = $a->req('GET', '/api/receipt.get?no=' . $rno); t($c === 422, 'struk yang dihapus tidak bisa dibuka lagi');
+[$c] = $a->req('POST', '/api/sale.delete', ['id' => $sid, 'reason' => 'lagi', 'confirm' => $rno]); t($c === 422, 'menghapus dua kali ditolak');
+t((int)DB::val("SELECT COUNT(*) FROM audit_log WHERE action='sale.delete' AND detail LIKE '%transaksi uji%'") === 1, 'tercatat di log audit');
+
 echo "== Lupa kata sandi (HTTP) ==\n";
 S_set('mail_driver', 'log'); S_set('app_url', 'https://ndbeauty.id');
 [$c] = $k->req('POST', '/api/mail.test', ['to' => 'x@example.test']); t($c === 403, 'kasir tidak boleh menguji email');

@@ -33,6 +33,9 @@ Akun contoh (bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`:
 
 **Ganti semua kata sandi contoh** sebelum dipakai nyata.
 
+## Promo di kasir & hapus transaksi
+- **Promo di kasir**: tab **🎁 Promo** menampilkan item dari promo yang berstatus **Aktif** dan periodenya mencakup hari ini; harga promo dibekukan dari data promo. Diskon member tidak berlaku pada baris promo kecuali paket member mengizinkan "digabung promo". Jika tab kosong, kasir melihat alasannya (Draf / belum mulai / berakhir) — atur di Pengaturan → Promo.
+- **Hapus transaksi (khusus admin)**: menu **Cetak Struk** → tombol **Hapus**. Sebelum menghapus, aplikasi menampilkan akibatnya (mutasi kas, stok, poin, keanggotaan, status bayar reservasi), meminta **alasan** dan **ketik nomor struk**. Semua akibat dibalik seolah transaksi tak pernah ada; jejaknya tersimpan di log audit. Untuk uang yang harus dikembalikan ke pelanggan, pakai **Refund**, bukan hapus.
 ## Lupa kata sandi (lewat email)
 Halaman masuk punya tautan **Lupa kata sandi?** → pengguna mengisi nama pengguna / HP / email → tautan berlaku **60 menit, sekali pakai** dikirim ke **email yang terdaftar** pada akunnya (akun tanpa email: admin mengaturnya di Pengaturan → Pegawai & Akses). Jawaban di layar selalu sama, permintaan dibatasi (3/jam per akun, 10/jam per IP), token hanya disimpan sebagai hash, dan sesi lama otomatis keluar setelah kata sandi diganti.
 

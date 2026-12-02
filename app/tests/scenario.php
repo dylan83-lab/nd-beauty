@@ -352,5 +352,27 @@ t($sm > 0 && throws(fn() => Deleter::preview('stock', $sm), 'transaksinya') !== 
 t(throws(fn() => Deleter::preview('type-salah', 1), 'tidak dikenal') !== null, 'jenis data tidak dikenal ditolak');
 t((int)DB::val("SELECT COUNT(*) FROM audit_log WHERE action IN ('booking.delete','customer.delete','cash.delete','stock.delete')") === 6, 'setiap penghapusan tercatat di log audit (6)');
 
+echo "== 16. Petunjuk bila semua jam penuh ==\n";
+$nSlots = fn() => count(array_filter(Slots::forDate($tmr, [$jp], 90, null, null, true), fn($s) => $s['free'] > 0));
+t($nSlots() > 0, 'kondisi normal: ada jam tersedia besok');
+$skills = DB::all('SELECT user_id, service_id FROM therapist_services'); DB::exec('DELETE FROM therapist_services');
+$w = implode(' ', Slots::why($tmr, [$jp], 90));
+t($nSlots() === 0 && str_contains($w, 'keahlian') && str_contains($w, 'Layanan yang dikuasai'), 'terapis tanpa keahlian → semua penuh; petunjuk menyebut keahlian terapis & lokasi pengaturannya');
+foreach ($skills as $r) DB::insert('therapist_services', $r);
+$pats = DB::all('SELECT user_id, weekday, shift_id FROM therapist_pattern'); $scs = DB::all('SELECT user_id, sched_date, shift_id FROM schedules');
+DB::exec('DELETE FROM therapist_pattern'); DB::exec('DELETE FROM schedules');
+$w = implode(' ', Slots::why($tmr, [$jp], 90));
+t($nSlots() === 0 && str_contains($w, 'belum punya jadwal') && str_contains($w, 'Shift & Jadwal'), 'terapis tanpa jadwal → semua penuh; petunjuk menyebut Shift & Jadwal beserta nama terapis');
+foreach ($pats as $r) DB::insert('therapist_pattern', $r); foreach ($scs as $r) DB::insert('schedules', $r);
+DB::exec("UPDATE resources SET active=0 WHERE type='headspa'");
+$w = implode(' ', Slots::why($tmr, [$jp], 90));
+t($nSlots() === 0 && str_contains($w, 'Kursi Head Spa'), 'tanpa kursi head spa aktif → semua penuh; petunjuk menyebut Kursi & Ruang');
+DB::exec("UPDATE resources SET active=1 WHERE type='headspa'");
+DB::exec("UPDATE shifts SET end_time='10:00'");
+$w = implode(' ', Slots::why($tmr, [$jp], 90));
+t($nSlots() === 0 && str_contains($w, 'tidak cukup untuk layanan 90 menit'), 'shift terlalu pendek untuk durasi layanan → petunjuk menyebut jam berakhir shift');
+DB::exec("UPDATE shifts SET end_time='17:00' WHERE name='Pagi'"); DB::exec("UPDATE shifts SET end_time='20:00' WHERE name='Sore'");
+t($nSlots() > 0 && Slots::why($tmr, [$jp], 90) !== [], 'pengaturan dipulihkan: jam tersedia lagi');
+
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

@@ -57,6 +57,13 @@ function staff_booking_row(array $b): array
     ];
 }
 
+/** Untuk petugas: bila tidak ada satu pun jam tersedia, sertakan petunjuk penyebabnya. */
+function slots_why(bool $staff, array $slots, string $date, array $svc, int $duration, ?int $tid): array
+{
+    if (!$staff || $duration <= 0 || !Slots::isOpenDay($date) || array_filter($slots, fn($s) => $s['free'] > 0)) return [];
+    return ['why' => Slots::why($date, $svc, $duration, $tid)];
+}
+
 function items_from(array $in): array
 {
     $items = $in['items'] ?? null;
@@ -79,8 +86,10 @@ function api_routes(): array
             $svc = [];
             foreach ($b['items'] as $it) $svc = array_merge($svc, array_filter(array_map('intval', explode(',', $it['svc_ids']))));
             $open = Slots::isOpenDay($date);
-            return ['duration' => (int)$b['duration'], 'total' => (int)$b['total'], 'closed' => !$open, 'closed_note' => $open ? '' : 'Tutup pada hari ini',
-                'slots' => Slots::forDate($date, array_values(array_unique($svc)), (int)$b['duration'], $b['therapist_chosen'] ? (int)$b['therapist_id'] : null, (int)$b['id'], $staff)];
+            $svcU = array_values(array_unique($svc)); $tidB = $b['therapist_chosen'] ? (int)$b['therapist_id'] : null;
+            $sl = Slots::forDate($date, $svcU, (int)$b['duration'], $tidB, (int)$b['id'], $staff);
+            return ['duration' => (int)$b['duration'], 'total' => (int)$b['total'], 'closed' => !$open, 'closed_note' => $open ? '' : 'Tutup pada hari ini', 'slots' => $sl]
+                + slots_why($staff, $sl, $date, $svcU, (int)$b['duration'], $tidB);
         }
         $exclude = null;
         if (!empty($q['exclude'])) {
@@ -92,11 +101,11 @@ function api_routes(): array
         $tid = !empty($q['therapist']) ? (int)$q['therapist'] : null;
         $open = Slots::isOpenDay($date);
         $holiday = DB::val('SELECT note FROM holidays WHERE hdate=?', [$date]);
+        $sl = Slots::forDate($date, $r['svc_ids'], $r['duration'], $tid, $exclude, $staff);
         return [
             'duration' => $r['duration'], 'total' => $r['total'], 'closed' => !$open, 'closed_note' => $holiday ?: ($open ? '' : 'Tutup pada hari ini'),
-            'arrive_before' => (int)S('arrive_before', '10'), 'close' => S('close_time'),
-            'slots' => Slots::forDate($date, $r['svc_ids'], $r['duration'], $tid, $exclude, $staff),
-        ];
+            'arrive_before' => (int)S('arrive_before', '10'), 'close' => S('close_time'), 'slots' => $sl,
+        ] + slots_why($staff, $sl, $date, $r['svc_ids'], $r['duration'], $tid);
     }];
 
     $R['auth.login'] = ['POST', null, function ($in) {

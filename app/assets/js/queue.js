@@ -10,6 +10,8 @@ async function loadQueue() {
   } catch (e) { if (!e.network) fail(e); }
 }
 
+const whyBox = w => w && w.length ? `<div class="note warn" style="margin-top:10px"><b>Kenapa semua jam penuh?</b><ul style="margin:6px 0 0;padding-left:18px">${w.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+
 function thOpts(sel) { return Q.data.therapists.map(t => `<option value="${t.id}" ${t.id == sel ? 'selected' : ''}>${esc(t.name)}</option>`).join(''); }
 
 function drawQueue() {
@@ -57,13 +59,14 @@ async function qAct(act, b) {
 function reschedStaff(b) {
   let date = b.date, time = null;
   const m = modal(`<h3>Jadwal Ulang ${esc(b.code)}</h3><p class="mut">${esc(b.customer)} · ${esc(b.services)}</p>
-    <label class="f">Tanggal</label><input type="date" class="in" id="rd" min="${todayStr()}" value="${date}"><label class="f" style="margin-top:10px">Jam</label><div class="slots" id="rs"></div><div class="err" id="re"></div>
+    <label class="f">Tanggal</label><input type="date" class="in" id="rd" min="${todayStr()}" value="${date}"><label class="f" style="margin-top:10px">Jam</label><div class="slots" id="rs"></div><div id="rw"></div><div class="err" id="re"></div>
     <div class="acts"><button class="btn ghost" data-x>Tutup</button><button class="btn" id="rok" disabled>Simpan</button></div>`);
   const draw = async () => {
-    time = null; $('#rok', m).disabled = true;
+    time = null; $('#rok', m).disabled = true; $('#rw', m).innerHTML = '';
     try {
       const r = await api('slots', { date, booking: b.id, staff: 1 });
       $('#rs', m).innerHTML = r.closed ? '<small>Tutup pada tanggal ini.</small>' : r.slots.map(s => `<button class="slot ${s.status}" data-t="${s.time}" ${s.free ? '' : 'disabled'}><b>${s.time}</b><small>${s.status}</small></button>`).join('');
+      $('#rw', m).innerHTML = whyBox(r.why);
       $$('.slot', m).forEach(x => x.onclick = () => { $$('.slot', m).forEach(y => y.classList.remove('on')); x.classList.add('on'); time = x.dataset.t; $('#rok', m).disabled = false; });
     } catch (e) { $('#re', m).textContent = e.message; }
   };
@@ -84,18 +87,19 @@ async function newBooking(prefill) {
     <div><label class="f">Layanan</label><div class="pick" id="pk">${cat.items.map(i => `<label><input type="checkbox" value="${i.key}"><span><b>${esc(i.name)}</b><br><small>${i.dur} mnt</small></span><span class="p">${rp(i.price)}</span></label>`).join('')}</div></div>
     <div class="form-grid"><div><label class="f">Tanggal</label><input type="date" class="in" id="bd" min="${todayStr()}" value="${st.date}"></div>
       <div><label class="f">Terapis</label><select class="in" id="bt"><option value="">Otomatis</option>${cat.therapists.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></div></div>
-    <div><label class="f">Jam</label><div id="bi" class="mut">Pilih layanan terlebih dahulu.</div><div class="slots" id="bs"></div></div>
+    <div><label class="f">Jam</label><div id="bi" class="mut">Pilih layanan terlebih dahulu.</div><div class="slots" id="bs"></div><div id="bw"></div></div>
     <div><label class="f">Catatan</label><input class="in" id="bn" maxlength="200"></div><div class="err" id="be"></div></div>
     <div class="acts"><button class="btn ghost" data-x>Batal</button><button class="btn" id="bok" disabled>Simpan Booking</button></div>`, 'lg');
   const sel = () => $$('#pk input:checked', m).map(i => i.value[0] === 'p' ? { promo_item_id: +i.value.slice(1) } : { service_id: +i.value.slice(1) });
   const ready = () => { $('#bok', m).disabled = !(st.time && sel().length && (st.cust || ($('#nn', m).value.trim() && $('#np', m).value.trim()))); };
   const slots = async () => {
-    st.time = null; ready(); const its = sel(); const box = $('#bs', m); box.innerHTML = '';
+    st.time = null; ready(); const its = sel(); const box = $('#bs', m); box.innerHTML = ''; $('#bw', m).innerHTML = '';
     if (!its.length) { $('#bi', m).textContent = 'Pilih layanan terlebih dahulu.'; return; }
     try {
       const r = await api('slots', { items: its, date: st.date, therapist: $('#bt', m).value, staff: 1 });
       $('#bi', m).textContent = r.closed ? 'Tutup pada tanggal ini.' : `Durasi ${r.duration} menit · total ${rp(r.total)}`;
       box.innerHTML = r.slots.map(s => `<button class="slot ${s.status}" data-t="${s.time}" ${s.free ? '' : 'disabled'}><b>${s.now ? 'Sekarang' : s.time}</b><small>${s.now ? s.time : s.status}</small></button>`).join('');
+      $('#bw', m).innerHTML = whyBox(r.why);
       $$('.slot', box).forEach(x => x.onclick = () => { $$('.slot', box).forEach(y => y.classList.remove('on')); x.classList.add('on'); st.time = x.dataset.t; ready(); });
     } catch (e) { $('#bi', m).textContent = e.message; }
   };

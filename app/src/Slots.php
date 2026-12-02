@@ -95,6 +95,51 @@ final class Slots
         return ['th' => $free, 'res' => $resFree, 'free' => $n, 'cap' => $cap];
     }
 
+    /**
+     * Petunjuk untuk petugas bila tidak ada jam yang tersedia: bagian pengaturan mana yang kemungkinan perlu diperbaiki.
+     * @return string[]
+     */
+    public static function why(string $date, array $svcIds, int $duration, ?int $therapistId = null): array
+    {
+        if (!self::isOpenDay($date)) return ['Tutup pada tanggal ini (hari libur atau bukan hari buka).'];
+        $msg = [];
+        $ctx = self::context($date);
+        $names = fn(array $ts) => implode(', ', array_column($ts, 'name'));
+        $ther = array_filter($ctx['ther'], fn($t) => !$therapistId || $t['id'] === $therapistId);
+        if (!$ther) {
+            $msg[] = $therapistId ? 'Terapis yang dipilih sudah tidak aktif.' : 'Belum ada terapis aktif. Tambahkan akun berperan Terapis di Pengaturan → Pegawai & Akses.';
+        } else {
+            $withShift = array_filter($ther, fn($t) => $t['shift'] !== null);
+            $noShift = array_filter($ther, fn($t) => $t['shift'] === null);
+            if (!$withShift) {
+                $msg[] = 'Terapis (' . $names($ther) . ') belum punya jadwal kerja pada ' . tgl_id($date) . '. Atur di menu Shift & Jadwal.';
+            } else {
+                $skilled = array_filter($withShift, function ($t) use ($ctx, $svcIds) { foreach ($svcIds as $sid) if (empty($ctx['skills'][$t['id']][(int)$sid])) return false; return true; });
+                if (!$skilled) {
+                    $msg[] = 'Terapis yang bertugas (' . $names($withShift) . ') belum diberi keahlian untuk layanan ini. Centang layanannya di Pengaturan → Pegawai & Akses → (pilih terapis) → "Layanan yang dikuasai".';
+                } else {
+                    $from = fn($t) => max(now_ts(), strtotime($date . ' ' . $t['shift']['start_time'] . ':00'));
+                    $fit = array_filter($skilled, fn($t) => strtotime($date . ' ' . $t['shift']['end_time'] . ':00') - $duration * 60 >= $from($t));
+                    if (!$fit) {
+                        $ends = array_map(fn($t) => $t['shift']['end_time'], $skilled); sort($ends);
+                        $msg[] = 'Shift terapis yang bisa melayani (' . $names($skilled) . ') berakhir pukul ' . end($ends) . ', tidak cukup untuk layanan ' . $duration . ' menit. Perpanjang shift di Shift & Jadwal atau pilih tanggal lain.';
+                    } else {
+                        $msg[] = 'Terapis yang bisa melayani (' . $names($fit) . ') sudah terisi reservasi atau sedang istirahat pada jam yang tersisa.';
+                    }
+                }
+                if ($noShift) $msg[] = 'Belum punya jadwal pada hari ini: ' . $names($noShift) . ' (atur di Shift & Jadwal).';
+            }
+        }
+        $rt = self::resourceType($svcIds);
+        $label = $rt === 'headspa' ? 'Kursi Head Spa' : 'Meja Perawatan';
+        $res = array_filter($ctx['resources'], fn($r) => $r['type'] === $rt);
+        if (!$res) $msg[] = 'Tidak ada ' . $label . ' yang aktif. Tambah atau aktifkan di Pengaturan → Kursi & Ruang.';
+        if ($date === today() && strtotime($date . ' ' . S('close_time', '20:00') . ':00') - $duration * 60 < now_ts()) {
+            $msg[] = 'Sisa jam operasional hari ini (tutup ' . S('close_time', '20:00') . ') tidak cukup untuk layanan ' . $duration . ' menit. Jam tutup diatur di Pengaturan → Profil & Jam.';
+        }
+        return $msg ?: ['Semua jam yang tersisa sudah terisi.'];
+    }
+
     public static function label(int $free, int $cap): string
     {
         if ($free <= 0) return 'penuh';

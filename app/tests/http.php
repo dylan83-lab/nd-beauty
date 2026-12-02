@@ -175,6 +175,14 @@ t($buy['can_delete'] === true, 'admin melihat tombol hapus pada catatan pembelia
 [$c] = $a->req('POST', '/api/data.delete', ['type' => 'stock', 'id' => (int)$buy['id'], 'reason' => 'uji hapus stok', 'confirm' => 'HAPUS']); t($c === 200 && Stock::onHand($shamp) === $on0 && !DB::val("SELECT 1 FROM cash_movements WHERE ref_type='stock' AND ref_id=?", [(int)$buy['id']]), 'stok kembali & pencatatan kas pembelian ikut terhapus');
 t((int)DB::val("SELECT COUNT(*) FROM audit_log WHERE action IN ('booking.delete','customer.delete','cash.delete','stock.delete')") === 4, 'keempat penghapusan tercatat di log audit');
 
+echo "== Petunjuk jam penuh (HTTP) ==\n";
+$q = http_build_query(['items' => json_encode([['service_id' => $jp]]), 'date' => $tomorrow, 'staff' => 1]);
+[$c, $j] = $k->req('GET', '/api/slots?' . $q); t($c === 200 && !array_key_exists('why', $j), 'kondisi normal: tidak ada petunjuk (ada jam tersedia)');
+DB::exec("UPDATE resources SET active=0 WHERE type='headspa'");
+[$c, $j] = $k->req('GET', '/api/slots?' . $q); t($c === 200 && isset($j['why']) && str_contains(implode(' ', $j['why']), 'Kursi Head Spa'), 'petugas mendapat petunjuk penyebab semua jam penuh');
+[$c, $j] = $p->req('GET', '/api/slots?' . http_build_query(['items' => json_encode([['service_id' => $jp]]), 'date' => $tomorrow])); t($c === 200 && !array_key_exists('why', $j) && array_filter($j['slots'], fn($s) => $s['free'] > 0) === [], 'pelanggan tetap melihat jam penuh tanpa petunjuk internal');
+DB::exec("UPDATE resources SET active=1 WHERE type='headspa'");
+
 echo "== Lupa kata sandi (HTTP) ==\n";
 S_set('mail_driver', 'log'); S_set('app_url', 'https://ndbeauty.id');
 [$c] = $k->req('POST', '/api/mail.test', ['to' => 'x@example.test']); t($c === 403, 'kasir tidak boleh menguji email');

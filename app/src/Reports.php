@@ -63,17 +63,18 @@ final class Reports
 
     private static function sales(string $from, string $to): array
     {
-        $rows = DB::all("SELECT s.paid_at, s.receipt_no, c.name AS cust, i.item_type, i.name, i.qty, i.price*i.qty AS gross, i.disc, i.net, i.refunded_amt
+        $rows = DB::all("SELECT s.id AS sid, s.paid_at, s.receipt_no, c.name AS cust, i.item_type, i.name, i.qty, i.price*i.qty AS gross, i.disc, i.net, i.refunded_amt
             FROM sale_items i JOIN sales s ON s.id=i.sale_id LEFT JOIN customers c ON c.id=s.customer_id
             WHERE s.paid_at BETWEEN ? AND ? ORDER BY s.paid_at, i.id", [$from . ' 00:00:00', $to . ' 23:59:59']);
-        $out = []; $g = $d = $n = $r = 0; $svc = $prd = 0;
+        $out = []; $ids = []; $g = $d = $n = $r = 0; $svc = $prd = 0;
         foreach ($rows as $x) {
+            $ids[] = (int)$x['sid'];
             $out[] = [substr($x['paid_at'], 0, 16), $x['receipt_no'], $x['cust'] ?? 'Umum', ['service' => 'Layanan', 'product' => 'Produk', 'member' => 'Membership'][$x['item_type']] ?? $x['item_type'], $x['name'], (int)$x['qty'], (int)$x['gross'], (int)$x['disc'], (int)$x['net'], (int)$x['refunded_amt']];
             $g += (int)$x['gross']; $d += (int)$x['disc']; $n += (int)$x['net']; $r += (int)$x['refunded_amt'];
             if ($x['item_type'] === 'product') $prd += (int)$x['net'] - (int)$x['refunded_amt']; else $svc += (int)$x['net'] - (int)$x['refunded_amt'];
         }
         return ['cols' => ['Waktu', 'No. Struk', 'Pelanggan', 'Jenis', 'Item', 'Qty', 'Bruto', 'Potongan', 'Neto', 'Refund'], 'money' => [6, 7, 8, 9],
-            'rows' => $out, 'total' => ['TOTAL', '', '', '', '', '', $g, $d, $n, $r],
+            'rows' => $out, 'total' => ['TOTAL', '', '', '', '', '', $g, $d, $n, $r], 'del' => ['type' => 'sale', 'ids' => $ids],
             'summary' => ['Penjualan neto (setelah refund)' => rp($n - $r), 'Layanan' => rp($svc), 'Produk' => rp($prd), 'Total potongan' => rp($d), 'Total refund' => rp($r)]];
     }
 
@@ -89,11 +90,12 @@ final class Reports
 
     private static function cash(string $from, string $to): array
     {
-        $rows = DB::all("SELECT m.mv_date, a.name AS acc, m.kind, m.category, m.amount, m.note, u.name AS usr FROM cash_movements m JOIN accounts a ON a.id=m.account_id LEFT JOIN users u ON u.id=m.user_id
+        $rows = DB::all("SELECT m.id, m.ref_type, m.mv_date, a.name AS acc, m.kind, m.category, m.amount, m.note, u.name AS usr FROM cash_movements m JOIN accounts a ON a.id=m.account_id LEFT JOIN users u ON u.id=m.user_id
             WHERE m.mv_date BETWEEN ? AND ? ORDER BY m.mv_date, m.id", [$from, $to]);
-        $out = []; $in = $outT = $sales = $modal = 0;
+        $out = []; $ids = []; $in = $outT = $sales = $modal = 0;
         foreach ($rows as $x) {
             $in_ = $x['kind'] === 'in';
+            $ids[] = Deleter::cashBlock($x) === null ? (int)$x['id'] : null; // mutasi dari penjualan/refund/tutup kas dihapus lewat sumbernya
             $out[] = [$x['mv_date'], $x['acc'], Cash::CATS[$x['category']] ?? $x['category'], $x['note'], $in_ ? (int)$x['amount'] : 0, $in_ ? 0 : (int)$x['amount'], $x['usr'] ?? ''];
             if ($x['category'] === 'transfer') continue;
             if ($in_) { $in += (int)$x['amount']; if ($x['category'] === 'penjualan') $sales += (int)$x['amount']; if ($x['category'] === 'setoran_modal') $modal += (int)$x['amount']; }
@@ -101,20 +103,21 @@ final class Reports
         }
         $sum = ['Penjualan (omzet) diterima' => rp($sales), 'Setoran modal' => rp($modal), 'Total uang masuk (tanpa transfer)' => rp($in), 'Total uang keluar (tanpa transfer)' => rp($outT), 'Transfer antarakun' => 'Tidak dihitung sebagai omzet/uang masuk'];
         foreach (Cash::accounts() as $a) $sum['Saldo ' . $a['name'] . ' (sekarang)'] = rp($a['balance']);
-        return ['cols' => ['Tanggal', 'Akun', 'Kategori', 'Keterangan', 'Masuk', 'Keluar', 'Petugas'], 'money' => [4, 5], 'rows' => $out, 'total' => ['TOTAL', '', '', '', $in, $outT, ''], 'summary' => $sum];
+        return ['cols' => ['Tanggal', 'Akun', 'Kategori', 'Keterangan', 'Masuk', 'Keluar', 'Petugas'], 'money' => [4, 5], 'rows' => $out, 'total' => ['TOTAL', '', '', '', $in, $outT, ''], 'summary' => $sum, 'del' => ['type' => 'cash', 'ids' => $ids]];
     }
 
     private static function bookings(string $from, string $to): array
     {
         $rows = Booking::attachItems(DB::all('SELECT b.*, c.name AS customer_name, t.name AS therapist_name FROM bookings b JOIN customers c ON c.id=b.customer_id LEFT JOIN users t ON t.id=b.therapist_id WHERE b.book_date BETWEEN ? AND ? ORDER BY b.start_at', [$from, $to]));
-        $out = []; $cnt = [];
+        $out = []; $ids = []; $cnt = [];
         foreach ($rows as $b) {
+            $ids[] = (int)$b['id'];
             $out[] = [$b['book_date'], $b['start_hm'] . '–' . $b['end_hm'], $b['code'], $b['customer_name'], $b['services'], $b['therapist_name'] ?? '-', $b['source'], $b['status_label'], $b['pay_label'], (int)$b['total'], $b['cancel_reason']];
             $cnt[$b['status_label']] = ($cnt[$b['status_label']] ?? 0) + 1;
         }
         $sum = ['Total reservasi' => (string)count($rows)];
         foreach ($cnt as $k => $v) $sum[$k] = (string)$v;
-        return ['cols' => ['Tanggal', 'Jam', 'Kode', 'Pelanggan', 'Layanan', 'Terapis', 'Sumber', 'Status', 'Pembayaran', 'Total', 'Keterangan'], 'money' => [9], 'rows' => $out, 'summary' => $sum];
+        return ['cols' => ['Tanggal', 'Jam', 'Kode', 'Pelanggan', 'Layanan', 'Terapis', 'Sumber', 'Status', 'Pembayaran', 'Total', 'Keterangan'], 'money' => [9], 'rows' => $out, 'summary' => $sum, 'del' => ['type' => 'booking', 'ids' => $ids]];
     }
 
     private static function stock(string $from, string $to): array

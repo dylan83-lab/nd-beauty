@@ -117,6 +117,7 @@ const fmtCell = (def, f, row) => {
   const fd = def.fields.find(x => x[0] === f);
   if (fd && fd[2] === 'select') return esc(fd[4][v] ?? v);
   if (['price', 'cost'].includes(f)) return rp(v) + (+row.price_from && f === 'price' ? ' <small>(mulai)</small>' : '');
+  if (f === 'quota') return +v ? `<b>${esc(v)}</b> sekaligus<br><small class="mut">terpakai sekarang ${row.quota_now || 0}/${esc(v)} · sisa ${Math.max(0, v - (row.quota_now || 0))}</small>` : '<small class="mut">ikuti terapis &amp; kursi</small>';
   if (f === 'duration_min') return +v ? v + ' mnt' : '<span style="color:var(--bad)">belum diisi</span>';
   return esc(v ?? '');
 };
@@ -125,7 +126,7 @@ async function crud(p, e) {
   const r = await api('crud.list', { e }), def = r.def;
   const warn = e === 'services' ? r.rows.filter(x => +x.active && !+x.duration_min).length : 0;
   p.innerHTML = `<div class="pagehead"><h2>${esc(def.title)}</h2><button class="btn" id="add">+ Tambah</button></div>${warn ? `<div class="note warn" style="margin-bottom:12px">${warn} layanan aktif belum punya durasi — belum bisa dibooking. Klik layanan untuk mengisi durasi.</div>` : ''}
-    <div class="tbl-wrap"><table class="tbl stack-m"><thead><tr>${def.list.map(f => `<th>${esc(colLabel(def, f))}</th>`).join('')}<th></th></tr></thead><tbody>${r.rows.map(row => `<tr>${def.list.map(f => `<td>${fmtCell(def, f, row)}</td>`).join('')}<td class="r"><button class="btn sm ghost" data-id="${esc(row[def.pk])}">Ubah</button></td></tr>`).join('') || `<tr><td colspan="${def.list.length + 1}" class="empty">Belum ada data.</td></tr>`}</tbody></table></div>`;
+    ${e === 'services' ? '<div class="note" style="margin-bottom:12px"><b>Kuota bersamaan</b>: isi jumlah pelanggan yang bisa dilayani <b>sekaligus</b> untuk layanan itu (mis. 4). Booking pada jam yang sama diterima sampai kuota habis, tanpa dibatasi jumlah terapis/kursi. Kosongkan/0 = ikuti jumlah terapis & kursi/ruang seperti biasa. Kolom Kuota juga menunjukkan yang sedang terpakai sekarang.</div>' : ''}<div class="tbl-wrap"><table class="tbl stack-m"><thead><tr>${def.list.map(f => `<th>${esc(colLabel(def, f))}</th>`).join('')}<th></th></tr></thead><tbody>${r.rows.map(row => `<tr>${def.list.map(f => `<td>${fmtCell(def, f, row)}</td>`).join('')}<td class="r"><button class="btn sm ghost" data-id="${esc(row[def.pk])}">Ubah</button></td></tr>`).join('') || `<tr><td colspan="${def.list.length + 1}" class="empty">Belum ada data.</td></tr>`}</tbody></table></div>`;
   $('#add').onclick = () => form(e, def, {}, r);
   $$('[data-id]', p).forEach(b => b.onclick = () => form(e, def, r.rows.find(x => String(x[def.pk]) === b.dataset.id), r));
 }

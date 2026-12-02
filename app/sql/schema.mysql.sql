@@ -109,6 +109,7 @@ CREATE TABLE services (
   resource_type VARCHAR(10) NOT NULL DEFAULT 'general',
   photo VARCHAR(200) NOT NULL DEFAULT '',
   meta TEXT NULL,
+  quota INT NOT NULL DEFAULT 0,
   sort INT NOT NULL DEFAULT 0,
   active INT NOT NULL DEFAULT 1
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

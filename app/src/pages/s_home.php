@@ -22,13 +22,15 @@ if ($role === 'kasir') {
   <a class="card" href="<?= e(base_url('s/kas')) ?>" style="text-align:center"><?= icon('wallet', 32) ?><br><b>Buka / Tutup Kas</b><br><small id="kasState">…</small></a>
   <a class="card" href="<?= e(base_url('s/absensi')) ?>" style="text-align:center"><?= icon('pin', 32) ?><br><b>Absensi</b><br><small>Masuk / pulang</small></a>
 </div>
+<div id="board"></div>
 <div class="pagehead"><h2>Antrean Hari Ini</h2><button class="btn sm" id="newBk">+ Booking Baru</button></div>
 <div id="queue" class="stack"></div>
-<?php page_end(['area' => 'staff', 'scripts' => ['queue.js'], 'inline' => 'const Q_HOME=true; api("cash.status").then(r=>$("#kasState").textContent=r.session?"Kas terbuka":"Kas belum dibuka").catch(()=>{});']); return;
+<?php page_end(['area' => 'staff', 'scripts' => ['board.js', 'queue.js'], 'inline' => 'const Q_HOME=true; api("cash.status").then(r=>$("#kasState").textContent=r.session?"Kas terbuka":"Kas belum dibuka").catch(()=>{});']); return;
 }
 // Admin & manager: dashboard
 page_start(['title' => 'Dashboard', 'area' => 'staff', 'active' => 's/']); ?>
 <div class="pagehead"><div class="row"><button class="btn sm" id="newBk">+ Booking Baru</button><a class="btn sm ghost" href="<?= e(base_url('s/kasir')) ?>">Buka Kasir</a><a class="btn sm ghost" href="<?= e(base_url('s/kas')) ?>">Kas</a><a class="btn sm ghost" href="<?= e(base_url('s/stok')) ?>">Stok</a><a class="btn sm ghost" href="<?= e(base_url('s/laporan')) ?>">Laporan</a></div>
   <button class="icon-btn" id="refresh" title="Segarkan"><?= icon('refresh') ?></button></div>
+<div id="board"></div>
 <div id="dash"><div class="empty">Memuat…</div></div>
-<?php page_end(['area' => 'staff', 'scripts' => ['queue.js', 'dash.js']]); ?>
+<?php page_end(['area' => 'staff', 'scripts' => ['board.js', 'queue.js', 'dash.js']]); ?>

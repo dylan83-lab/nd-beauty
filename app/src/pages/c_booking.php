@@ -9,6 +9,8 @@ $cfg = ['logged' => $u && $u['role'] === 'pelanggan', 'staff' => $u && Auth::isS
 page_start(['title' => 'Booking', 'area' => 'customer', 'active' => 'booking']); ?>
 <div class="pagehead"><h2>Pesan Jadwal</h2><span class="mut">Cek ketersediaan tanpa perlu masuk akun</span></div>
 
+<section class="card sec" id="live"></section>
+
 <section class="card"><h3>1. Pilih layanan</h3>
   <div class="pick" id="pick">
     <?php foreach ($promos as $p): foreach ($p['items'] as $it): ?>
@@ -32,8 +34,9 @@ page_start(['title' => 'Booking', 'area' => 'customer', 'active' => 'booking']);
   <?php if ($ther): ?><div style="max-width:320px;margin-bottom:12px"><label class="f">Terapis</label><select class="in" id="ther"><option value="">Terapis tersedia (otomatis)</option><?php foreach ($ther as $t): ?><option value="<?= (int)$t['id'] ?>"><?= e($t['name']) ?></option><?php endforeach; ?></select></div><?php endif; ?>
   <div class="legend" style="margin-bottom:10px"><span><i style="background:#9ed3bb"></i>Tersedia</span><span><i style="background:#e6c47a"></i>Terbatas</span><span><i style="background:#ddd"></i>Penuh</span></div>
   <div id="slotinfo" class="mut" style="margin-bottom:8px">Pilih layanan terlebih dahulu.</div>
+  <div id="wins"></div>
   <div class="slots" id="slots"></div>
 </section>
 
 <div class="sticky-cta"><div class="sumbar"><div><small id="sumtxt">Belum ada pilihan</small><br><b id="sumtot">Rp0</b></div><button class="btn" id="next" disabled>Lanjut Konfirmasi</button></div></div>
-<?php page_end(['scripts' => ['booking.js'], 'inline' => 'const CFG=' . json_encode($cfg) . ';']); ?>
+<?php page_end(['scripts' => ['live.js', 'booking.js'], 'inline' => 'const CFG=' . json_encode($cfg) . ';']); ?>

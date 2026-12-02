@@ -53,6 +53,7 @@ function staff_booking_row(array $b): array
         'status' => $b['status'], 'status_label' => $b['status_label'], 'pay_status' => $b['pay_status'], 'pay_label' => $b['pay_label'], 'total' => (int)$b['total'],
         'customer_id' => (int)$b['customer_id'], 'customer' => $b['customer_name'], 'phone' => $b['customer_phone'] ?? '', 'services' => $b['services'] ?? implode(' + ', array_column($b['items'], 'name')),
         'therapist_id' => $b['therapist_id'] ? (int)$b['therapist_id'] : null, 'therapist' => $b['therapist_name'] ?? null, 'resource' => $b['resource_name'] ?? null,
+        'duration' => (int)($b['duration'] ?? 0), 'started_ts' => !empty($b['started_at']) ? strtotime((string)$b['started_at']) : null,
         'source' => $b['source'], 'notes' => $b['notes'], 'sale_id' => isset($b['sale_id']) && $b['sale_id'] ? (int)$b['sale_id'] : null, 'sale_status' => $b['sale_status'] ?? null,
     ];
 }
@@ -180,7 +181,7 @@ function api_routes(): array
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($q['date'] ?? '')) ? $q['date'] : today();
         $ther = DB::all("SELECT id, name FROM users WHERE role='terapis' AND active=1 ORDER BY id");
         foreach ($ther as &$t) { $sh = Slots::shiftFor((int)$t['id'], $date); $t['shift'] = $sh ? ['name' => $sh['name'], 'start' => $sh['start_time'], 'end' => $sh['end_time'], 'bs' => $sh['break_start'], 'be' => $sh['break_end']] : null; }
-        return ['date' => $date, 'date_label' => tgl_id($date), 'rev' => rev_get(), 'bookings' => array_map('staff_booking_row', Booking::listDay($date)), 'therapists' => $ther, 'open' => S('open_time'), 'close' => S('close_time')];
+        return ['date' => $date, 'date_label' => tgl_id($date), 'rev' => rev_get(), 'bookings' => array_map('staff_booking_row', Booking::listDay($date)), 'therapists' => $ther, 'open' => S('open_time'), 'close' => S('close_time'), 'now_ts' => now_ts()];
     }];
     $R['book.catalog'] = ['GET', 'booking_manage', function () {
         require_once APP_ROOT . '/src/views/data.php';
@@ -189,13 +190,31 @@ function api_routes(): array
         foreach (promo_ready() as $p) foreach ($p['items'] as $it) $items[] = ['key' => 'p' . $it['id'], 'name' => $it['label'] . ' (Promo)', 'price' => (int)$it['promo_price'], 'dur' => (int)$it['duration_min'], 'cat' => $p['name']];
         return ['items' => $items, 'therapists' => DB::all("SELECT id, name FROM users WHERE role='terapis' AND active=1 ORDER BY id")];
     }];
+    // Pratinjau booking bebas: lama, total, dan peringatan jadwal (tidak memblokir).
+    $R['booking.check'] = ['GET', 'booking_manage', function ($in, $q) {
+        $date = (string)($q['date'] ?? ''); $time = (string)($q['time'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) throw new UserError('Tanggal atau jam tidak valid.');
+        if ($date < today()) throw new UserError('Tanggal sudah lewat.');
+        $r = Booking::resolveItems(items_from($q), $date);
+        $tid = !empty($q['therapist']) ? (int)$q['therapist'] : null;
+        return ['duration' => $r['duration'], 'total' => $r['total'], 'end' => hm(add_min($date . ' ' . $time . ':00', $r['duration'])), 'warnings' => Booking::freeWarnings($date, $time, $r, $tid)];
+    }];
     $R['sbooking.create'] =['POST', 'booking_manage', function ($in) {
         $cid = (int)($in['customer_id'] ?? 0);
         if (!$cid) $cid = Customers::findOrCreate((string)($in['name'] ?? ''), $in['phone'] ?? null, $in['email'] ?? null);
         $src = ($in['source'] ?? 'kasir') === 'walkin' ? 'walkin' : 'kasir';
+        if (!empty($in['free'])) {
+            $b = Booking::createFree(['customer_id' => $cid, 'items' => items_from($in), 'date' => (string)($in['date'] ?? ''), 'time' => (string)($in['time'] ?? ''), 'therapist_id' => $in['therapist_id'] ?? null, 'notes' => (string)($in['notes'] ?? ''), 'source' => $src, 'created_by' => Auth::id()]);
+            return ['booking' => staff_booking_row($b)];
+        }
         $b = Booking::create(['customer_id' => $cid, 'items' => items_from($in), 'date' => (string)($in['date'] ?? ''), 'time' => (string)($in['time'] ?? ''), 'therapist_id' => $in['therapist_id'] ?? null, 'notes' => (string)($in['notes'] ?? ''), 'source' => $src, 'created_by' => Auth::id()]);
         return ['booking' => staff_booking_row($b)];
     }];
+    // Mulai/selesai perawatan oleh kasir (timer berjalan), serta papan kondisi terapis.
+    $R['booking.start'] = ['POST', 'booking_manage', fn($in) => ['booking' => staff_booking_row(Booking::start((int)($in['id'] ?? 0), (int)Auth::id(), true, (int)($in['ago'] ?? 0)))]];
+    $R['booking.finish'] = ['POST', 'booking_manage', fn($in) => ['booking' => staff_booking_row(Booking::finish((int)($in['id'] ?? 0), (int)Auth::id(), null, true))]];
+    $R['live.board'] = ['GET', 'booking_manage', fn() => ['live' => Booking::live(true)]];
+    $R['live.public'] = ['GET', null, fn() => ['live' => Booking::live(false)]];
     $R['booking.checkin'] = ['POST', 'booking_manage', fn($in) => ['booking' => staff_booking_row(Booking::checkin((int)$in['id'], !empty($in['therapist_id']) ? (int)$in['therapist_id'] : null))]];
     $R['booking.assign'] = ['POST', 'booking_manage', fn($in) => ['booking' => staff_booking_row(Booking::assignTherapist((int)$in['id'], (int)$in['therapist_id']))]];
     $R['booking.noshow'] = ['POST', 'booking_manage', function ($in) { if (!Booking::markNoShow((int)$in['id'], true)) throw new UserError('Hanya reservasi berstatus Dipesan yang dapat ditandai Tidak Hadir.'); return []; }];
@@ -455,6 +474,7 @@ function api_routes(): array
         $fmt = $q['format'] ?? 'json';
         if ($fmt === 'xlsx') Export::xlsx($rep);
         if ($fmt === 'pdf') Export::pdf($rep);
+        if (!Auth::can('data_delete')) unset($rep['del']); // tombol hapus di laporan khusus admin
         return ['report' => $rep];
     }];
 

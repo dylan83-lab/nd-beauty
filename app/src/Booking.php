@@ -107,21 +107,90 @@ final class Booking
                 $e->alts = self::alternatives($date, $r);
                 throw $e;
             }
-            $therapist = $tid ?: self::pickTherapist($ctx, $f['th']);
-            $id = DB::insert('bookings', [
-                'code' => self::newCode(), 'customer_id' => $cid, 'source' => $source, 'book_date' => $date,
-                'start_at' => $start, 'end_at' => $end, 'therapist_id' => $therapist, 'therapist_chosen' => $tid ? 1 : 0,
-                'resource_id' => $f['res'][0], 'status' => 'booked', 'pay_status' => 'unpaid', 'total' => $r['total'],
-                'notes' => mb_substr(trim((string)($p['notes'] ?? '')), 0, 250), 'created_by' => $p['created_by'] ?? null, 'created_at' => now(),
-            ]);
-            foreach ($r['lines'] as $l) {
-                DB::insert('booking_items', ['booking_id' => $id, 'service_id' => $l['service_id'], 'promo_item_id' => $l['promo_item_id'], 'name' => $l['name'], 'price' => $l['price'], 'duration_min' => $l['duration'], 'svc_ids' => implode(',', $l['svc_ids'])]);
-            }
-            audit('booking.create', 'booking', $id, $source . ' ' . $start);
-            rev_bump();
-            return $id;
+            $therapist = $tid ?: ($f['th'] ? self::pickTherapist($ctx, $f['th']) : null); // kuota bisa menerima booking walau belum ada terapis kosong
+            return self::insertBooking($cid, $source, $date, $start, $end, $therapist, $tid ? 1 : 0, $f['res'][0] ?? null, $r, $p);
         });
         return self::get($out);
+    }
+
+    private static function insertBooking(int $cid, string $source, string $date, string $start, string $end, ?int $therapist, int $chosen, ?int $resource, array $r, array $p, string $tag = ''): int
+    {
+        $id = DB::insert('bookings', [
+            'code' => self::newCode(), 'customer_id' => $cid, 'source' => $source, 'book_date' => $date,
+            'start_at' => $start, 'end_at' => $end, 'therapist_id' => $therapist, 'therapist_chosen' => $chosen,
+            'resource_id' => $resource, 'status' => 'booked', 'pay_status' => 'unpaid', 'total' => $r['total'],
+            'notes' => mb_substr(trim((string)($p['notes'] ?? '')), 0, 250), 'created_by' => $p['created_by'] ?? null, 'created_at' => now(),
+        ]);
+        foreach ($r['lines'] as $l) {
+            DB::insert('booking_items', ['booking_id' => $id, 'service_id' => $l['service_id'], 'promo_item_id' => $l['promo_item_id'], 'name' => $l['name'], 'price' => $l['price'], 'duration_min' => $l['duration'], 'svc_ids' => implode(',', $l['svc_ids'])]);
+        }
+        audit('booking.create', 'booking', $id, $source . ' ' . $start . $tag);
+        rev_bump();
+        return $id;
+    }
+
+    /**
+     * Booking bebas (khusus petugas): tanggal & jam mana pun mulai hari ini, terapis boleh kosong ("bebas", ditentukan saat check-in).
+     * Tidak memeriksa jam operasional, shift, keahlian, maupun kapasitas — peringatannya lewat freeWarnings(). Pelanggan yang sama tetap
+     * tidak boleh punya dua reservasi yang bertabrakan (menjaga dari klik ganda).
+     */
+    public static function createFree(array $p): array
+    {
+        $date = (string)($p['date'] ?? '');
+        $time = (string)($p['time'] ?? '');
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date) || !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $time)) throw new UserError('Tanggal atau jam tidak valid.');
+        if ($date < today()) throw new UserError('Tanggal sudah lewat.');
+        $source = ($p['source'] ?? 'kasir') === 'walkin' ? 'walkin' : 'kasir';
+        $r = self::resolveItems($p['items'] ?? [], $date);
+        $start = $date . ' ' . $time . ':00';
+        $end = add_min($start, $r['duration']);
+        $cid = (int)($p['customer_id'] ?? 0);
+        if (!$cid) throw new UserError('Pelanggan belum dipilih.');
+        $tid = !empty($p['therapist_id']) ? (int)$p['therapist_id'] : null;
+        if ($tid && !DB::val("SELECT 1 FROM users WHERE id=? AND role='terapis' AND active=1", [$tid])) throw new UserError('Terapis tidak ditemukan.');
+        $id = DB::tx(function () use ($p, $date, $start, $end, $r, $cid, $tid, $source) {
+            DB::lockDay($date);
+            $dup = DB::val("SELECT code FROM bookings WHERE customer_id=? AND status IN " . Slots::ACTIVE . " AND start_at < ? AND ? < end_at", [$cid, $end, $start]);
+            if ($dup) throw new UserError('Pelanggan sudah memiliki reservasi (' . $dup . ') yang bertabrakan dengan jam ini.');
+            $f = Slots::free(Slots::context($date), $start, $end, $r['svc_ids'], $r['res_type'], null);
+            return self::insertBooking($cid, $source, $date, $start, $end, $tid, $tid ? 1 : 0, $f['res'][0] ?? null, $r, $p, ' (bebas)');
+        });
+        return self::get($id);
+    }
+
+    /** Peringatan (tidak memblokir) untuk booking bebas: bagian mana dari aturan jadwal yang dilanggar. @return string[] */
+    public static function freeWarnings(string $date, string $time, array $r, ?int $tid): array
+    {
+        $w = [];
+        $start = $date . ' ' . $time . ':00';
+        $end = add_min($start, $r['duration']);
+        if (!Slots::isOpenDay($date)) $w[] = 'Tanggal ini hari libur atau bukan hari buka.';
+        $open = S('open_time', '09:00'); $close = S('close_time', '20:00');
+        if ($start < $date . ' ' . $open . ':00' || $end > $date . ' ' . $close . ':00') $w[] = 'Di luar jam operasional (' . $open . '–' . $close . '); perawatan selesai pukul ' . hm($end) . '.';
+        if ($start < date('Y-m-d H:i:s', now_ts() - 60)) $w[] = 'Jam ini sudah lewat.';
+        $ctx = Slots::context($date);
+        $f = Slots::free($ctx, $start, $end, $r['svc_ids'], $r['res_type'], null);
+        if ($tid) {
+            $t = $ctx['ther'][$tid] ?? null;
+            if (!$t) $w[] = 'Terapis yang dipilih tidak aktif.';
+            else {
+                $sh = $t['shift'];
+                if (!$sh) $w[] = $t['name'] . ' belum punya jadwal kerja pada hari ini (menu Shift & Jadwal).';
+                elseif ($start < $date . ' ' . $sh['start_time'] . ':00' || $end > $date . ' ' . $sh['end_time'] . ':00') $w[] = $t['name'] . ' bertugas ' . $sh['start_time'] . '–' . $sh['end_time'] . '; jam ini di luar shift-nya.';
+                elseif ($sh['break_start'] && $sh['break_end'] && $start < $date . ' ' . $sh['break_end'] . ':00' && $date . ' ' . $sh['break_start'] . ':00' < $end) $w[] = 'Jam ini bertabrakan dengan istirahat ' . $t['name'] . ' (' . $sh['break_start'] . '–' . $sh['break_end'] . ').';
+                foreach ($r['svc_ids'] as $sid) if (empty($ctx['skills'][$tid][(int)$sid])) { $w[] = $t['name'] . ' belum dicatat menguasai layanan ini (Pengaturan → Pegawai & Akses). Saat check-in, penugasannya bisa ditolak.'; break; }
+                foreach ($ctx['bookings'] as $b) {
+                    if ((int)$b['therapist_id'] === $tid && $start < $b['end_at'] && $b['start_at'] < $end) { $w[] = $t['name'] . ' sudah menangani reservasi ' . DB::val('SELECT code FROM bookings WHERE id=?', [(int)$b['id']]) . ' pada jam ini.'; break; }
+                }
+            }
+        } elseif ($f['free'] <= 0 && $f['res'] && !$f['quota']) {
+            $w[] = 'Menurut aturan jadwal, belum ada terapis yang kosong dan sesuai pada jam ini. Booking tetap bisa disimpan tanpa terapis.';
+        }
+        foreach ($f['quota'] as $sid => [$u, $q]) {
+            if ($u >= $q) $w[] = 'Kuota layanan ' . DB::val('SELECT name FROM services WHERE id=?', [$sid]) . ' (' . $q . ' sekaligus) sudah penuh pada jam ini.';
+        }
+        if (!$f['res'] && count($f['quota']) < count($r['svc_ids'])) $w[] = 'Semua ' . ($r['res_type'] === 'headspa' ? 'Kursi Head Spa' : 'Meja Perawatan') . ' sedang terpakai (atau tidak ada yang aktif) pada jam ini.';
+        return $w;
     }
 
     public static function get(int $id): ?array
@@ -198,8 +267,8 @@ final class Booking
                 $e->alts = array_values(array_map(fn($s) => $s['time'], array_filter(Slots::forDate($date, $svc, $dur, $want, $id), fn($s) => $s['free'] > 0)));
                 throw $e;
             }
-            $tid = $want ?: (in_array((int)$b['therapist_id'], $f['th'], true) ? (int)$b['therapist_id'] : self::pickTherapist($ctx, $f['th']));
-            DB::update('bookings', ['book_date' => $date, 'start_at' => $start, 'end_at' => $end, 'therapist_id' => $tid, 'resource_id' => $f['res'][0]], 'id=?', [$id]);
+            $tid = $want ?: (in_array((int)$b['therapist_id'], $f['th'], true) ? (int)$b['therapist_id'] : ($f['th'] ? self::pickTherapist($ctx, $f['th']) : null));
+            DB::update('bookings', ['book_date' => $date, 'start_at' => $start, 'end_at' => $end, 'therapist_id' => $tid, 'resource_id' => $f['res'][0] ?? null], 'id=?', [$id]);
             audit('booking.reschedule', 'booking', $id, $b['start_at'] . ' -> ' . $start);
             rev_bump();
             return self::get($id);
@@ -250,34 +319,106 @@ final class Booking
         return $tid;
     }
 
-    public static function start(int $id, int $userId): array
+    /** Mulai perawatan (mulai berjalan waktunya). $staff=true: dimulai kasir untuk terapis; $agoMin = sudah dimulai sekian menit yang lalu (lupa menekan). */
+    public static function start(int $id, int $userId, bool $staff = false, int $agoMin = 0): array
     {
-        return DB::tx(function () use ($id, $userId) {
+        return DB::tx(function () use ($id, $userId, $staff, $agoMin) {
             $b = DB::one('SELECT * FROM bookings WHERE id=?' . DB::forUpdate(), [$id]);
-            if (!$b || (int)$b['therapist_id'] !== $userId) throw new UserError('Pelanggan ini bukan penugasan Anda.');
+            if (!$b || (!$staff && (int)$b['therapist_id'] !== $userId)) throw new UserError($staff ? 'Reservasi tidak ditemukan.' : 'Pelanggan ini bukan penugasan Anda.');
             if ($b['status'] === 'inservice') return self::get($id); // idempoten
             if ($b['status'] !== 'checkin') throw new UserError('Pelanggan belum check-in di kasir.');
-            if (DB::val("SELECT 1 FROM bookings WHERE therapist_id=? AND status='inservice' AND id<>?", [$userId, $id])) throw new UserError('Selesaikan perawatan yang sedang berjalan terlebih dahulu.');
-            DB::update('bookings', ['status' => 'inservice', 'started_at' => now()], 'id=?', [$id]);
-            audit('booking.start', 'booking', $id, '');
+            $tid = (int)$b['therapist_id'];
+            if (!$tid) throw new UserError('Tentukan terapisnya dulu (tombol Ganti Terapis), lalu mulai perawatan.');
+            if (DB::val("SELECT 1 FROM bookings WHERE therapist_id=? AND status='inservice' AND id<>?", [$tid, $id])) throw new UserError($staff ? 'Terapis ini masih melayani pelanggan lain. Selesaikan perawatan itu dulu.' : 'Selesaikan perawatan yang sedang berjalan terlebih dahulu.');
+            $ago = max(0, min(180, $agoMin));
+            DB::update('bookings', ['status' => 'inservice', 'started_at' => date('Y-m-d H:i:s', now_ts() - $ago * 60)], 'id=?', [$id]);
+            audit('booking.start', 'booking', $id, $staff ? 'oleh kasir' . ($ago ? " (mulai $ago menit lalu)" : '') : '');
             rev_bump();
             return self::get($id);
         });
     }
 
-    public static function finish(int $id, int $userId, ?array $materials = null): array
+    public static function finish(int $id, int $userId, ?array $materials = null, bool $staff = false): array
     {
-        return DB::tx(function () use ($id, $userId, $materials) {
+        return DB::tx(function () use ($id, $userId, $materials, $staff) {
             $b = DB::one('SELECT * FROM bookings WHERE id=?' . DB::forUpdate(), [$id]);
-            if (!$b || (int)$b['therapist_id'] !== $userId) throw new UserError('Pelanggan ini bukan penugasan Anda.');
+            if (!$b || (!$staff && (int)$b['therapist_id'] !== $userId)) throw new UserError($staff ? 'Reservasi tidak ditemukan.' : 'Pelanggan ini bukan penugasan Anda.');
             if ($b['status'] === 'done') return self::get($id); // idempoten
             if ($b['status'] !== 'inservice') throw new UserError('Perawatan belum dimulai.');
             DB::update('bookings', ['status' => 'done', 'finished_at' => now()], 'id=?', [$id]);
             Stock::useForBooking($id, $userId, $materials);
-            audit('booking.finish', 'booking', $id, '');
+            audit('booking.finish', 'booking', $id, $staff ? 'oleh kasir' : '');
             rev_bump();
             return self::get($id);
         });
+    }
+
+    /**
+     * Kondisi terapis saat ini dari perawatan yang BENAR-BENAR berjalan (bukan sekadar jadwal reservasi): siapa melayani,
+     * perkiraan selesai (mulai + durasi), antrean yang sudah check-in, dan kapan terapis berikutnya kosong.
+     * $staff=false: tanpa identitas pelanggan (aman untuk publik).
+     */
+    public static function live(bool $staff = false): array
+    {
+        $now = now_ts(); $today = today();
+        $ctx = Slots::context($today);
+        $rows = DB::all("SELECT b.id, b.code, b.therapist_id, b.status, b.start_at, b.end_at, b.started_at, c.name AS customer FROM bookings b JOIN customers c ON c.id=b.customer_id
+            WHERE b.status='inservice' OR (b.status='checkin' AND b.book_date=?)", [$today]);
+        $names = [];
+        if ($staff && $rows) {
+            $in = implode(',', array_map(fn($r) => (int)$r['id'], $rows));
+            foreach (DB::all("SELECT booking_id, name FROM booking_items WHERE booking_id IN ($in) ORDER BY id") as $it) $names[(int)$it['booking_id']][] = $it['name'];
+        }
+        $waiting = count(array_filter($rows, fn($r) => $r['status'] === 'checkin'));
+        $out = []; $free = [];
+        foreach ($ctx['ther'] as $t) {
+            $tid = (int)$t['id']; $sh = $t['shift'];
+            $cur = null; $qN = 0; $qMin = 0;
+            foreach ($rows as $r) {
+                if ((int)$r['therapist_id'] !== $tid) continue;
+                if ($r['status'] === 'inservice') $cur = $r; else { $qN++; $qMin += diff_min($r['start_at'], $r['end_at']); }
+            }
+            $s = $sh ? strtotime($today . ' ' . $sh['start_time'] . ':00') : null;
+            $e = $sh ? strtotime($today . ' ' . $sh['end_time'] . ':00') : null;
+            $brk = $sh && $sh['break_start'] && $sh['break_end'] ? [strtotime($today . ' ' . $sh['break_start'] . ':00'), strtotime($today . ' ' . $sh['break_end'] . ':00')] : null;
+            $row = ['id' => $tid, 'name' => $t['name'], 'queue' => $qN, 'free_ts' => null];
+            if ($cur) {
+                $planned = max(1, diff_min($cur['start_at'], $cur['end_at']));
+                $st = $cur['started_at'] ? strtotime((string)$cur['started_at']) : $now;
+                $plannedEnd = $st + $planned * 60;
+                $over = $now > $plannedEnd; $est = $over ? $now : $plannedEnd;
+                $row += ['state' => 'melayani', 'label' => 'Sedang melayani', 'started_ts' => $st, 'planned_min' => $planned, 'est_end_ts' => $est, 'est_end_hm' => date('H:i', $est),
+                    'overdue_min' => $over ? (int)floor(($now - $plannedEnd) / 60) : 0, 'remaining_min' => (int)ceil(($est - $now) / 60)];
+                $row['free_ts'] = $est + $qMin * 60;
+                if ($staff) $row += ['booking_id' => (int)$cur['id'], 'code' => $cur['code'], 'customer' => $cur['customer'], 'services' => implode(' + ', $names[(int)$cur['id']] ?? [])];
+            } elseif (!$sh) {
+                $row += ['state' => 'libur', 'label' => 'Tidak bertugas hari ini'];
+            } elseif ($now < $s) {
+                $row += ['state' => 'belum', 'label' => 'Mulai bertugas pukul ' . $sh['start_time']]; $row['free_ts'] = $s + $qMin * 60;
+            } elseif ($now >= $e) {
+                $row += ['state' => 'selesai', 'label' => 'Shift sudah selesai'];
+            } elseif ($brk && $now >= $brk[0] && $now < $brk[1]) {
+                $row += ['state' => 'istirahat', 'label' => 'Istirahat sampai ' . date('H:i', $brk[1])]; $row['free_ts'] = $brk[1] + $qMin * 60;
+            } else {
+                $row += ['state' => 'siap', 'label' => $qN ? $qN . ' pelanggan menunggu dilayani' : 'Siap melayani']; $row['free_ts'] = $now + $qMin * 60;
+            }
+            if ($row['free_ts'] !== null) { $row['free_hm'] = date('H:i', $row['free_ts']); $free[] = $row['free_ts']; }
+            $out[] = $row;
+        }
+        $cnt = fn(string $st) => count(array_filter($out, fn($x) => $x['state'] === $st));
+        $ready = count(array_filter($out, fn($x) => $x['state'] === 'siap' && $x['queue'] === 0));
+        $onDuty = $cnt('melayani') + $cnt('siap') + $cnt('istirahat');
+        $earliest = $free ? min($free) : null;
+        $waitMin = $earliest !== null ? max(0, (int)ceil(($earliest - $now) / 60)) : null;
+        if ($ready > 0) $headline = 'Ada ' . $ready . ' terapis yang siap melayani sekarang.';
+        elseif (!$onDuty && $earliest !== null) $headline = 'Belum ada terapis yang bertugas; terapis pertama mulai pukul ' . date('H:i', $earliest) . '.';
+        elseif ($earliest !== null) $headline = 'Semua terapis sedang melayani. ' . ($waitMin <= 2 ? 'Terapis kosong sebentar lagi (perawatan hampir selesai).' : 'Terapis kosong paling cepat sekitar ' . date('H:i', $earliest) . ' (±' . $waitMin . ' menit lagi).');
+        elseif ($onDuty) $headline = 'Semua terapis sedang melayani.';
+        else $headline = 'Belum ada terapis yang bertugas saat ini.';
+        return ['now' => $now, 'now_hm' => date('H:i', $now), 'therapists' => $out, 'summary' => [
+            'serving' => $cnt('melayani'), 'ready' => $ready, 'on_break' => $cnt('istirahat'), 'waiting' => $waiting,
+            'earliest_hm' => $earliest !== null ? date('H:i', $earliest) : null, 'wait_min' => $waitMin, 'headline' => $headline,
+        ]];
     }
 
     public static function markNoShow(int $id, bool $force = false): bool

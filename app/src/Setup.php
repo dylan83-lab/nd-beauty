@@ -35,7 +35,7 @@ final class Setup
     {
         try { $ver = (int)(DB::val("SELECT v FROM settings WHERE k='schema_ver'") ?? 1); }
         catch (Throwable $e) { return; } // belum terpasang
-        if ($ver >= 3) return;
+        if ($ver >= 4) return;
 
         if ($ver < 2) { // v2: nama pengguna (username) untuk masuk.
             if (!self::hasUsername()) {
@@ -54,7 +54,13 @@ final class Setup
             self::ensureTable('password_resets');
             foreach (['app_url' => 'https://ndbeauty.id', 'mail_driver' => 'mail', 'mail_from' => 'no-reply@ndbeauty.id', 'smtp_port' => '465', 'smtp_enc' => 'ssl'] as $k => $v) DB::tryInsert('settings', ['k' => $k, 'v' => $v]);
         }
-        if (!DB::exec("UPDATE settings SET v='3' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '3']);
+        if ($ver < 4) { // v4: kuota layanan yang bisa dilakukan bersamaan (0 = ikuti jumlah terapis & kursi/ruang).
+            if (!self::hasColumn('services', 'quota')) {
+                try { DB::$pdo->exec('ALTER TABLE services ADD COLUMN quota INT NOT NULL DEFAULT 0'); }
+                catch (PDOException $e) { if (!self::hasColumn('services', 'quota')) throw $e; }
+            }
+        }
+        if (!DB::exec("UPDATE settings SET v='4' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '4']);
         unset($GLOBALS['__S']);
     }
 
@@ -68,9 +74,11 @@ final class Setup
         }
     }
 
-    private static function hasUsername(): bool
+    private static function hasUsername(): bool { return self::hasColumn('users', 'username'); }
+
+    private static function hasColumn(string $table, string $col): bool
     {
-        try { DB::q('SELECT username FROM users LIMIT 1')->fetchAll(); return true; } catch (PDOException $e) { return false; }
+        try { DB::q("SELECT $col FROM $table LIMIT 1")->fetchAll(); return true; } catch (PDOException $e) { return false; }
     }
 
     public static function seed(string $adminPass, bool $demo = true, string $adminUser = 'admin', ?string $adminEmail = 'admin@ndbeauty.id'): void
@@ -88,7 +96,7 @@ final class Setup
     private static function seedSettings(): void
     {
         $s = [
-            'schema_ver' => '3',
+            'schema_ver' => '4',
             'app_url' => 'https://ndbeauty.id', 'mail_driver' => 'mail', 'mail_from' => 'no-reply@ndbeauty.id', 'smtp_port' => '465', 'smtp_enc' => 'ssl',
             'biz_name' => 'ND Japanese Head Spa',
             'biz_tagline' => 'Relax • Revitalize • Rebalance',

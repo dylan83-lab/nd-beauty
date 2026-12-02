@@ -20,9 +20,19 @@ function summary() {
   $('#next').disabled = !(sel.length && S.time);
 }
 
+/** Gabungkan jam mulai yang kosong dan berurutan menjadi rentang waktu kosong (dari jam mulai pertama sampai selesai perawatan terakhir). */
+function freeWindows(slots) {
+  const m = t => { const [h, mi] = t.split(':'); return +h * 60 + +mi; };
+  const diffs = slots.slice(1).map((s, i) => m(s.time) - m(slots[i].time)).filter(x => x > 0), step = diffs.length ? Math.min(...diffs) : 30;
+  const out = []; let cur = null;
+  slots.filter(s => s.free > 0).forEach(s => { if (cur && m(s.time) - m(cur.last) === step) { cur.last = s.time; cur.end = s.end; } else { cur = { first: s.time, last: s.time, end: s.end }; out.push(cur); } });
+  return out;
+}
+
 async function loadSlots() {
   S.time = null; S.slot = null; summary();
-  const its = itemsSel(), box = $('#slots'), info = $('#slotinfo');
+  const its = itemsSel(), box = $('#slots'), info = $('#slotinfo'), wins = $('#wins');
+  wins.innerHTML = '';
   if (!its.length) { box.innerHTML = ''; info.textContent = 'Pilih layanan terlebih dahulu.'; return; }
   info.textContent = 'Memeriksa ketersediaan…'; box.innerHTML = '';
   try {
@@ -30,6 +40,8 @@ async function loadSlots() {
     if (r.closed) { info.textContent = (r.closed_note || 'Tutup pada tanggal ini') + '. Pilih tanggal lain.'; return; }
     const ok = r.slots.filter(s => s.free > 0).length;
     info.innerHTML = r.slots.length ? `Durasi <b>${r.duration} menit</b> · perawatan selesai sebelum ${esc(r.close)} WIB. ${ok ? '' : '<b>Semua jam penuh — coba tanggal lain.</b>'}` : 'Tidak ada jam tersedia pada tanggal ini.';
+    const w = freeWindows(r.slots);
+    wins.innerHTML = w.length ? `<div class="wins"><b>Jam kosong:</b> ${w.map(x => `<span class="w">${x.first} – ${x.end}${x.first !== x.last ? `<small> · mulai paling lambat ${x.last}</small>` : ''}</span>`).join('')}</div>` : '';
     box.innerHTML = r.slots.map(s => `<button class="slot ${s.status}" data-t="${s.time}" ${s.free ? '' : 'disabled'}><b>${s.time}</b><small>${s.status === 'tersedia' ? 'Tersedia' : s.status === 'terbatas' ? 'Terbatas' : 'Penuh'}</small></button>`).join('');
     $$('.slot', box).forEach(b => b.onclick = () => {
       $$('.slot', box).forEach(x => x.classList.remove('on')); b.classList.add('on');

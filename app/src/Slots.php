@@ -43,9 +43,18 @@ final class Slots
         }
         $bk = DB::all('SELECT id, therapist_id, resource_id, start_at, end_at FROM bookings WHERE book_date=? AND status IN ' . self::ACTIVE, [$date]);
         if ($exclude) $bk = array_values(array_filter($bk, fn($b) => (int)$b['id'] !== $exclude));
+        // Kuota layanan yang bisa dilakukan bersamaan (0/kosong = tidak berkuota) dan layanan tiap reservasi aktif.
+        $quota = [];
+        foreach (DB::all('SELECT id, quota FROM services WHERE quota>0') as $r) $quota[(int)$r['id']] = (int)$r['quota'];
+        $bsvc = [];
+        if ($quota && $bk) {
+            $in = implode(',', array_map(fn($b) => (int)$b['id'], $bk));
+            foreach (DB::all("SELECT booking_id, svc_ids FROM booking_items WHERE booking_id IN ($in)") as $it) {
+                foreach (array_filter(array_map('intval', explode(',', (string)$it['svc_ids']))) as $sid) $bsvc[(int)$it['booking_id']][$sid] = true;
+            }
+        }
         return [
-            'date' => $date, 'ther' => $ther, 'skills' => $skills, 'bookings' => $bk,
-            'resources' => DB::all('SELECT id, type FROM resources WHERE active=1 ORDER BY id'),
+            'date' => $date, 'ther' => $ther, 'skills' => $skills, 'bookings' => $bk, 'quota' => $quota, 'bsvc' => $bsvc,            'resources' => DB::all('SELECT id, type FROM resources WHERE active=1 ORDER BY id'),
         ];
     }
 
@@ -59,11 +68,45 @@ final class Slots
 
     private static function overlap(string $a1, string $a2, string $b1, string $b2): bool { return $a1 < $b2 && $b1 < $a2; }
 
-    /** Terapis & sumber daya yang bebas pada rentang waktu; juga kapasitas total untuk menentukan label status. */
+    /** Pemakaian kuota tiap layanan berkuota pada rentang waktu: [id layanan => [terpakai, kuota]]. */
+    public static function quotaState(array $ctx, string $start, string $end, array $svcIds): array
+    {
+        $out = [];
+        foreach ($svcIds as $sid) {
+            $q = (int)($ctx['quota'][(int)$sid] ?? 0);
+            if ($q <= 0) continue;
+            $used = 0;
+            foreach ($ctx['bookings'] as $b) if (isset($ctx['bsvc'][(int)$b['id']][(int)$sid]) && self::overlap($start, $end, $b['start_at'], $b['end_at'])) $used++;
+            $out[(int)$sid] = [$used, $q];
+        }
+        return $out;
+    }
+
+    /** Kuota yang terpakai sekarang per layanan: [id layanan => jumlah pelanggan yang sedang/akan dilayani pada saat ini]. */
+    public static function quotaInUse(): array
+    {
+        $now = now();
+        $per = [];
+        foreach (DB::all("SELECT b.id AS bid, i.svc_ids FROM bookings b JOIN booking_items i ON i.booking_id=b.id WHERE b.status IN " . self::ACTIVE . " AND b.start_at <= ? AND b.end_at > ?", [$now, $now]) as $r) {
+            foreach (array_filter(array_map('intval', explode(',', (string)$r['svc_ids']))) as $sid) $per[(int)$r['bid']][$sid] = true;
+        }
+        $out = [];
+        foreach ($per as $set) foreach (array_keys($set) as $sid) $out[$sid] = ($out[$sid] ?? 0) + 1;
+        return $out;
+    }
+
+    /**
+     * Terapis & sumber daya yang bebas pada rentang waktu; juga kapasitas total untuk menentukan label status.
+     * Layanan berkuota dibatasi oleh kuotanya (bukan jumlah terapis/kursi); layanan tanpa kuota dan pilihan terapis tertentu tetap mengikuti
+     * jadwal, keahlian, dan kursi/ruang. Campuran: yang paling sempit menentukan.
+     */
     public static function free(array $ctx, string $start, string $end, array $svcIds, string $resType, ?int $therapistId = null): array
     {
         $date = $ctx['date'];
-        $free = [];
+        $qs = self::quotaState($ctx, $start, $end, $svcIds);
+        $legacySvc = array_values(array_filter($svcIds, fn($s) => !isset($qs[(int)$s])));
+        $need = $therapistId ? $svcIds : $legacySvc; // keahlian yang wajib dimiliki terapis
+        $free = []; $assign = [];
         $eligible = 0;
         foreach ($ctx['ther'] as $t) {
             if ($therapistId && $t['id'] !== $therapistId) continue;
@@ -71,13 +114,15 @@ final class Slots
             if (!$sh) continue;
             if ($start < $date . ' ' . $sh['start_time'] . ':00' || $end > $date . ' ' . $sh['end_time'] . ':00') continue;
             if ($sh['break_start'] && $sh['break_end'] && self::overlap($start, $end, $date . ' ' . $sh['break_start'] . ':00', $date . ' ' . $sh['break_end'] . ':00')) continue;
-            foreach ($svcIds as $sid) if (empty($ctx['skills'][$t['id']][(int)$sid])) continue 2;
+            $okAll = true; $okNeed = true;
+            foreach ($svcIds as $sid) if (empty($ctx['skills'][$t['id']][(int)$sid])) { $okAll = false; if (in_array($sid, $need, true)) $okNeed = false; }
+            if (!$okNeed) continue;
             $eligible++;
             $busy = false;
             foreach ($ctx['bookings'] as $b) {
                 if ((int)$b['therapist_id'] === $t['id'] && self::overlap($start, $end, $b['start_at'], $b['end_at'])) { $busy = true; break; }
             }
-            if (!$busy) $free[] = $t['id'];
+            if (!$busy) { $free[] = $t['id']; if ($okAll) $assign[] = $t['id']; } // yang ditugaskan otomatis hanya terapis berkeahlian
         }
         $resFree = [];
         $resTotal = 0;
@@ -92,9 +137,14 @@ final class Slots
         }
         $n = min(count($free), count($resFree));
         $cap = max(1, min($eligible ?: 1, $resTotal ?: 1));
-        return ['th' => $free, 'res' => $resFree, 'free' => $n, 'cap' => $cap];
+        if ($qs) {
+            $qFree = min(array_map(fn($x) => $x[1] - $x[0], $qs));
+            $qCap = min(array_map(fn($x) => $x[1], $qs));
+            if ($legacySvc || $therapistId) { $n = min($n, $qFree); $cap = min($cap, $qCap); }
+            else { $n = $qFree; $cap = $qCap; }
+        }
+        return ['th' => $assign, 'res' => $resFree, 'free' => max(0, $n), 'cap' => $cap, 'quota' => $qs];
     }
-
     /**
      * Petunjuk untuk petugas bila tidak ada jam yang tersedia: bagian pengaturan mana yang kemungkinan perlu diperbaiki.
      * @return string[]
@@ -104,6 +154,12 @@ final class Slots
         if (!self::isOpenDay($date)) return ['Tutup pada tanggal ini (hari libur atau bukan hari buka).'];
         $msg = [];
         $ctx = self::context($date);
+        $qIds = array_values(array_filter(array_map('intval', $svcIds), fn($s) => ($ctx['quota'][$s] ?? 0) > 0));
+        $qTxt = '';
+        if ($qIds) {
+            $qTxt = implode(', ', array_map(fn($r) => $r['name'] . ' (maks. ' . $ctx['quota'][(int)$r['id']] . ' sekaligus)', DB::all('SELECT id, name FROM services WHERE id IN (' . implode(',', $qIds) . ')')));
+            if (count($qIds) === count($svcIds) && !$therapistId) return ['Kuota layanan sudah terpakai penuh pada jam-jam yang tersisa: ' . $qTxt . '. Tambah kuota di Pengaturan → Layanan & Tarif bila memang bisa melayani lebih banyak pelanggan sekaligus.'];
+        }
         $names = fn(array $ts) => implode(', ', array_column($ts, 'name'));
         $ther = array_filter($ctx['ther'], fn($t) => !$therapistId || $t['id'] === $therapistId);
         if (!$ther) {
@@ -137,6 +193,7 @@ final class Slots
         if ($date === today() && strtotime($date . ' ' . S('close_time', '20:00') . ':00') - $duration * 60 < now_ts()) {
             $msg[] = 'Sisa jam operasional hari ini (tutup ' . S('close_time', '20:00') . ') tidak cukup untuk layanan ' . $duration . ' menit. Jam tutup diatur di Pengaturan → Profil & Jam.';
         }
+        if ($qTxt) $msg[] = 'Layanan berkuota yang ikut membatasi: ' . $qTxt . '.';
         return $msg ?: ['Semua jam yang tersisa sudah terisi.'];
     }
 

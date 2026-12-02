@@ -17,6 +17,8 @@ page_start(['title' => 'Beranda', 'area' => 'customer', 'active' => '']); ?>
   </div>
 </section>
 
+<section class="card sec" id="live"></section>
+
 <?php foreach ($promos as $p): ?>
 <section class="sec"><h2>🎁 <?= e($p['name']) ?></h2>
   <p class="mut" style="margin-bottom:10px">Periode <?= e(tgl_id($p['starts'], false)) ?> – <?= e(tgl_id($p['ends'], false)) ?></p>
@@ -52,4 +54,4 @@ page_start(['title' => 'Beranda', 'area' => 'customer', 'active' => '']); ?>
     <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="<?= e(maps_url()) ?>"><?= icon('pin', 18) ?> Petunjuk Lokasi</a>
     <a class="btn sm ok" target="_blank" rel="noopener" href="<?= e(wa_link($wa, 'Halo ND Japanese Head Spa, saya ingin bertanya.')) ?>"><?= icon('phone', 18) ?> Hubungi WhatsApp</a></div></div>
 </section>
-<?php page_end(); ?>
+<?php page_end(['scripts' => ['live.js']]); ?>

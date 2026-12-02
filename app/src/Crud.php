@@ -8,11 +8,12 @@ final class Crud
     {
         $cats = ['Head Spa' => 'Head Spa', 'Foot Spa' => 'Foot Spa', 'Kuku' => 'Kuku', 'Nail Art' => 'Nail Art', 'Paket' => 'Paket', 'Treatment' => 'Treatment', 'Lainnya' => 'Lainnya'];
         return [
-            'services' => ['title' => 'Layanan & Tarif', 'table' => 'services', 'order' => 'sort, id', 'list' => ['name', 'category', 'price', 'duration_min', 'active'],
+            'services' => ['title' => 'Layanan & Tarif', 'table' => 'services', 'order' => 'sort, id', 'list' => ['name', 'category', 'price', 'duration_min', 'quota', 'active'],
                 'fields' => [
                     ['name', 'Nama layanan', 'text', true], ['category', 'Kategori', 'select', true, $cats], ['description', 'Deskripsi', 'textarea'],
                     ['price', 'Tarif reguler (Rp)', 'number', true], ['price_from', 'Tampilkan sebagai "Mulai dari"', 'check'],
                     ['duration_min', 'Durasi (menit) — wajib diisi agar bisa dibooking', 'number'],
+                    ['quota', 'Kuota bersamaan — jumlah pelanggan yang bisa dilayani sekaligus (0 = ikuti jumlah terapis & kursi/ruang)', 'number'],
                     ['resource_type', 'Kursi/ruang yang dipakai', 'select', true, ['headspa' => 'Kursi Head Spa', 'general' => 'Meja Perawatan']],
                     ['photo', 'URL foto (opsional)', 'text'], ['sort', 'Urutan tampil', 'number'], ['active', 'Aktif (tampil di katalog)', 'check'],
                 ]],
@@ -56,6 +57,11 @@ final class Crud
         $cols = $e === 'users' ? 'id,name,username,email,phone,role,position,active' : '*';
         $sql = "SELECT $cols FROM {$d['table']}" . (isset($d['where']) ? ' WHERE ' . $d['where'] : '') . ' ORDER BY ' . $d['order'];
         $rows = DB::all($sql);
+        if ($e === 'services') {
+            $use = Slots::quotaInUse();
+            foreach ($rows as &$r) $r['quota_now'] = $use[(int)$r['id']] ?? 0;
+            unset($r);
+        }
         if ($e === 'users') {
             $sk = [];
             foreach (DB::all('SELECT user_id, service_id FROM therapist_services') as $r) $sk[(int)$r['user_id']][] = (int)$r['service_id'];
@@ -94,6 +100,7 @@ final class Crud
             $row[$name] = $v;
         }
         if ($e === 'users') return self::saveUser($in, $row);
+        if ($e === 'services' && (int)$row['quota'] > 100) throw new UserError('Kuota bersamaan maksimal 100.');
         if ($e === 'shifts' && !empty($row['break_start']) !== !empty($row['break_end'])) throw new UserError('Isi kedua jam istirahat, atau kosongkan keduanya.');
         if ($e === 'shifts' && $row['end_time'] <= $row['start_time']) throw new UserError('Jam selesai harus setelah jam mulai.');
         $id = $in[$pk] ?? $in['id'] ?? null;

@@ -37,8 +37,7 @@ t(isset($map['14:00']) && $map['14:00']['free'] === 1, 'pukul 14.00 sisa 1 kursi
 t($map['14:00']['status'] === 'terbatas', 'label Terbatas');
 t(isset($map['15:00']) && $map['15:00']['free'] === 1, 'pukul 15.00 (bertabrakan sampai 15.30) sisa 1');
 t(isset($map['15:30']) && $map['15:30']['free'] === 2, 'pukul 15.30 kembali penuh tersedia');
-t(!isset($map['18:30']) || true, 'jam mulai terakhir 18.30');
-t(isset($map['18:30']) && !isset($map['19:00']), 'tutup 20.00: mulai terakhir 18.30 untuk 90 menit');
+t(isset($map['21:00']) && !isset($map['21:30']), 'tutup 20.00 + toleransi 1 jam: mulai terakhir 21.00');
 
 echo "== 3. Perebutan slot terakhir ==\n";
 $c2 = Customers::findOrCreate('Tamu A', '081300000001');
@@ -368,10 +367,11 @@ DB::exec("UPDATE resources SET active=0 WHERE type='headspa'");
 $w = implode(' ', Slots::why($tmr, [$jp], 90));
 t($nSlots() === 0 && str_contains($w, 'Kursi Head Spa'), 'tanpa kursi head spa aktif → semua penuh; petunjuk menyebut Kursi & Ruang');
 DB::exec("UPDATE resources SET active=1 WHERE type='headspa'");
-DB::exec("UPDATE shifts SET end_time='10:00'");
+S_set('book_before_open', '0'); DB::exec("UPDATE shifts SET end_time='10:00'"); // tanpa toleransi pagi: shift benar-benar terlalu pendek
 $w = implode(' ', Slots::why($tmr, [$jp], 90));
 t($nSlots() === 0 && str_contains($w, 'tidak cukup untuk layanan 90 menit'), 'shift terlalu pendek untuk durasi layanan → petunjuk menyebut jam berakhir shift');
 DB::exec("UPDATE shifts SET end_time='17:00' WHERE name='Pagi'"); DB::exec("UPDATE shifts SET end_time='20:00' WHERE name='Sore'");
+S_set('book_before_open', '120');
 t($nSlots() > 0 && Slots::why($tmr, [$jp], 90) !== [], 'pengaturan dipulihkan: jam tersedia lagi');
 
 echo "== 17. Booking bebas (jam & terapis bebas) ==\n";
@@ -380,8 +380,8 @@ $d3 = date('Y-m-d', strtotime($D . ' +3 days')); $itm = [['service_id' => $jp]];
 $cf = Customers::findOrCreate('Uji Bebas', '081377770009'); $cf2 = Customers::findOrCreate('Uji Bebas 2', '081377770010'); $cf3 = Customers::findOrCreate('Uji Bebas 3', '081377770011');
 $bf = Booking::createFree(['customer_id' => $cf, 'items' => $itm, 'date' => $d3, 'time' => '07:30', 'source' => 'kasir']);
 t($bf['therapist_id'] === null && $bf['start_hm'] === '07:30' && $bf['status'] === 'booked' && (int)$bf['therapist_chosen'] === 0, 'booking bebas di luar jam operasional tersimpan tanpa terapis');
-t(throws(fn() => Booking::create(['customer_id' => $cf2, 'items' => $itm, 'date' => $d3, 'time' => '07:30', 'source' => 'online']), 'jam tutup') !== null, 'booking biasa tetap tunduk pada jam operasional');
-t(str_contains(implode(' ', Booking::freeWarnings($d3, '07:30', $rf, null)), 'jam operasional'), 'peringatan: di luar jam operasional');
+t(throws(fn() => Booking::create(['customer_id' => $cf2, 'items' => $itm, 'date' => $d3, 'time' => '06:30', 'source' => 'online']), 'jam booking') !== null, 'booking biasa tetap tunduk pada jam operasional');
+t(str_contains(implode(' ', Booking::freeWarnings($d3, '06:30', $rf, null)), 'jam booking'), 'peringatan: di luar jam booking');
 $t1 = (int)DB::val("SELECT id FROM users WHERE username='terapis1'");
 $b2 = Booking::createFree(['customer_id' => $cf2, 'items' => $itm, 'date' => $d3, 'time' => '10:00', 'therapist_id' => $t1, 'source' => 'walkin']);
 t((int)$b2['therapist_id'] === $t1 && (int)$b2['therapist_chosen'] === 1 && $b2['resource_id'] !== null && $b2['source'] === 'walkin', 'booking bebas dengan terapis pilihan: terapis & kursi terisi');
@@ -475,5 +475,19 @@ t(Slots::quotaInUse()[$kr] === 1 && (int)$rowsS[$kr]['quota'] === 3 && (int)$row
 foreach ($skills as $r) DB::insert('therapist_services', $r); DB::exec('UPDATE resources SET active=1'); DB::exec('UPDATE services SET quota=0');
 t(count(array_filter($slotsK([$kr]), fn($x) => $x['free'] > 0)) > 0, 'kuota dikosongkan: kembali mengikuti terapis & kursi seperti semula');
 
+echo "== 19. Toleransi jam booking (2 jam sebelum buka, 1 jam setelah tutup) ==\n";
+clock('06:00');
+$dw = date('Y-m-d', strtotime($D . ' +6 days'));
+$hr = fn() => array_column(Slots::forDate($dw, [$jp], 90), null, 'time');
+$h = $hr(); $keys = array_keys($h);
+t(S('open_time') === '09:00' && S('close_time') === '20:00' && $keys[0] === '07:00' && end($keys) === '21:00', 'jam mulai yang ditawarkan 07:00–21:00 (buka 09:00–20:00)');
+t($h['07:00']['free'] > 0 && $h['21:00']['free'] > 0, 'jam tambahan benar-benar tersedia: dilayani shift pagi & shift penutup');
+$mk = fn(string $t, int $i) => Booking::create(['customer_id' => Customers::findOrCreate('Uji Jam ' . $i, '08139999' . (3000 + $i)), 'items' => [['service_id' => $jp]], 'date' => $dw, 'time' => $t, 'source' => 'online']);
+t($mk('07:00', 1)['status'] === 'booked' && $mk('21:00', 2)['status'] === 'booked', 'booking online 07:00 dan 21:00 diterima');
+t(throws(fn() => $mk('06:45', 3), 'jam booking') !== null && throws(fn() => $mk('21:15', 4), 'jam booking') !== null, 'sebelum 07:00 dan sesudah 21:00 ditolak');
+S_set('book_before_open', '0'); S_set('book_after_close', '0');
+$keys = array_keys($hr());
+t($keys[0] === '09:00' && end($keys) === '20:00', 'toleransi 0: hanya jam mulai 09:00–20:00');
+S_set('book_before_open', '120'); S_set('book_after_close', '60');
 echo "\nHasil: $pass lulus, $fail gagal\n";
 exit($fail ? 1 : 0);

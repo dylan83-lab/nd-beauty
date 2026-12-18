@@ -7,7 +7,7 @@ async function loadCal() {
   try {
     const d = await api('queue', { date: C.date });
     $('#qdateLabel').textContent = d.date_label;
-    const o = mins(d.open), c = mins(d.close), H = (c - o) * PX;
+    const o = mins(d.from || d.open), c = mins(d.to || d.close), H = (c - o) * PX;
     const th = d.therapists, un = d.bookings.filter(b => !b.therapist_id && !['cancelled', 'noshow'].includes(b.status)), cols = `60px repeat(${(th.length + (un.length ? 1 : 0)) || 1}, minmax(150px,1fr))`;
     let hours = ''; for (let t = o; t <= c; t += 60) hours += `<span style="top:${(t - o) * PX}px">${String(Math.floor(t / 60)).padStart(2, '0')}:00</span>`;
     let body = `<div class="cal-time" style="height:${H}px">${hours}</div>`;

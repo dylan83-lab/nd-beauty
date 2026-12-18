@@ -39,7 +39,7 @@ async function loadSlots() {
     const r = await api('slots', { items: its, date: S.date, therapist: S.therapist || '' });
     if (r.closed) { info.textContent = (r.closed_note || 'Tutup pada tanggal ini') + '. Pilih tanggal lain.'; return; }
     const ok = r.slots.filter(s => s.free > 0).length;
-    info.innerHTML = r.slots.length ? `Durasi <b>${r.duration} menit</b> · perawatan selesai sebelum ${esc(r.close)} WIB. ${ok ? '' : '<b>Semua jam penuh — coba tanggal lain.</b>'}` : 'Tidak ada jam tersedia pada tanggal ini.';
+    info.innerHTML = r.slots.length ? `Durasi <b>${r.duration} menit</b> · bisa dimulai pukul ${esc(r.window)} WIB. ${ok ? '' : '<b>Semua jam penuh — coba tanggal lain.</b>'}` : 'Tidak ada jam tersedia pada tanggal ini.';
     const w = freeWindows(r.slots);
     wins.innerHTML = w.length ? `<div class="wins"><b>Jam kosong:</b> ${w.map(x => `<span class="w">${x.first} – ${x.end}${x.first !== x.last ? `<small> · mulai paling lambat ${x.last}</small>` : ''}</span>`).join('')}</div>` : '';
     box.innerHTML = r.slots.map(s => `<button class="slot ${s.status}" data-t="${s.time}" ${s.free ? '' : 'disabled'}><b>${s.time}</b><small>${s.status === 'tersedia' ? 'Tersedia' : s.status === 'terbatas' ? 'Terbatas' : 'Penuh'}</small></button>`).join('');

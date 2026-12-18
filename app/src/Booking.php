@@ -64,6 +64,13 @@ final class Booking
         return (int)array_key_first($load);
     }
 
+    /** Jam mulai harus di dalam jam operasional beserta toleransinya. */
+    private static function assertWindow(string $date, string $start): void
+    {
+        [$first, $last] = Slots::window($date);
+        if (strtotime($start) < $first || strtotime($start) > $last) throw new UserError('Di luar jam booking. Perawatan bisa dimulai pukul ' . date('H:i', $first) . '–' . date('H:i', $last) . ' WIB.');
+    }
+
     private static function alternatives(string $date, array $r): array
     {
         $out = [];
@@ -88,9 +95,7 @@ final class Booking
         if ($date < today()) throw new UserError('Tanggal sudah lewat.');
         if ($start < date('Y-m-d H:i:s', now_ts() - 60)) throw new UserError('Jam tersebut sudah lewat. Pilih jam lain.');
         if (!Slots::isOpenDay($date)) throw new UserError('Kami tutup pada tanggal tersebut.');
-        $open = $date . ' ' . S('open_time', '09:00') . ':00';
-        $close = $date . ' ' . S('close_time', '20:00') . ':00';
-        if ($start < $open || $end > $close) throw new UserError('Perawatan harus selesai sebelum jam tutup (' . S('close_time') . ' WIB).');
+        self::assertWindow($date, $start);
         $cid = (int)($p['customer_id'] ?? 0);
         if (!$cid) throw new UserError('Pelanggan belum dipilih.');
         $tid = !empty($p['therapist_id']) ? (int)$p['therapist_id'] : null;
@@ -165,8 +170,8 @@ final class Booking
         $start = $date . ' ' . $time . ':00';
         $end = add_min($start, $r['duration']);
         if (!Slots::isOpenDay($date)) $w[] = 'Tanggal ini hari libur atau bukan hari buka.';
-        $open = S('open_time', '09:00'); $close = S('close_time', '20:00');
-        if ($start < $date . ' ' . $open . ':00' || $end > $date . ' ' . $close . ':00') $w[] = 'Di luar jam operasional (' . $open . '–' . $close . '); perawatan selesai pukul ' . hm($end) . '.';
+        [$first, $last] = Slots::window($date);
+        if (strtotime($start) < $first || strtotime($start) > $last) $w[] = 'Di luar jam booking (mulai ' . date('H:i', $first) . '–' . date('H:i', $last) . '); perawatan selesai pukul ' . hm($end) . '.';
         if ($start < date('Y-m-d H:i:s', now_ts() - 60)) $w[] = 'Jam ini sudah lewat.';
         $ctx = Slots::context($date);
         $f = Slots::free($ctx, $start, $end, $r['svc_ids'], $r['res_type'], null);
@@ -176,7 +181,7 @@ final class Booking
             else {
                 $sh = $t['shift'];
                 if (!$sh) $w[] = $t['name'] . ' belum punya jadwal kerja pada hari ini (menu Shift & Jadwal).';
-                elseif ($start < $date . ' ' . $sh['start_time'] . ':00' || $end > $date . ' ' . $sh['end_time'] . ':00') $w[] = $t['name'] . ' bertugas ' . $sh['start_time'] . '–' . $sh['end_time'] . '; jam ini di luar shift-nya.';
+                elseif (!Slots::shiftCovers($date, $sh, $start, $end)) $w[] = $t['name'] . ' bertugas ' . $sh['start_time'] . '–' . $sh['end_time'] . '; jam ini di luar shift-nya.';
                 elseif ($sh['break_start'] && $sh['break_end'] && $start < $date . ' ' . $sh['break_end'] . ':00' && $date . ' ' . $sh['break_start'] . ':00' < $end) $w[] = 'Jam ini bertabrakan dengan istirahat ' . $t['name'] . ' (' . $sh['break_start'] . '–' . $sh['break_end'] . ').';
                 foreach ($r['svc_ids'] as $sid) if (empty($ctx['skills'][$tid][(int)$sid])) { $w[] = $t['name'] . ' belum dicatat menguasai layanan ini (Pengaturan → Pegawai & Akses). Saat check-in, penugasannya bisa ditolak.'; break; }
                 foreach ($ctx['bookings'] as $b) {
@@ -252,7 +257,7 @@ final class Booking
             $end = add_min($start, $dur);
             if ($start < date('Y-m-d H:i:s', now_ts() - 60)) throw new UserError('Jam tersebut sudah lewat.');
             if (!Slots::isOpenDay($date)) throw new UserError('Kami tutup pada tanggal tersebut.');
-            if ($start < $date . ' ' . S('open_time') . ':00' || $end > $date . ' ' . S('close_time') . ':00') throw new UserError('Di luar jam operasional.');
+            self::assertWindow($date, $start);
             $svc = [];
             foreach (DB::all('SELECT svc_ids FROM booking_items WHERE booking_id=?', [$id]) as $it) $svc = array_merge($svc, array_filter(array_map('intval', explode(',', $it['svc_ids']))));
             $svc = array_values(array_unique($svc));

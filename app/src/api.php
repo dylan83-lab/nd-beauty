@@ -105,7 +105,7 @@ function api_routes(): array
         $sl = Slots::forDate($date, $r['svc_ids'], $r['duration'], $tid, $exclude, $staff);
         return [
             'duration' => $r['duration'], 'total' => $r['total'], 'closed' => !$open, 'closed_note' => $holiday ?: ($open ? '' : 'Tutup pada hari ini'),
-            'arrive_before' => (int)S('arrive_before', '10'), 'close' => S('close_time'), 'slots' => $sl,
+            'arrive_before' => (int)S('arrive_before', '10'), 'close' => S('close_time'), 'window' => Slots::windowText(), 'slots' => $sl,
         ] + slots_why($staff, $sl, $date, $r['svc_ids'], $r['duration'], $tid);
     }];
 
@@ -181,7 +181,15 @@ function api_routes(): array
         $date = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($q['date'] ?? '')) ? $q['date'] : today();
         $ther = DB::all("SELECT id, name FROM users WHERE role='terapis' AND active=1 ORDER BY id");
         foreach ($ther as &$t) { $sh = Slots::shiftFor((int)$t['id'], $date); $t['shift'] = $sh ? ['name' => $sh['name'], 'start' => $sh['start_time'], 'end' => $sh['end_time'], 'bs' => $sh['break_start'], 'be' => $sh['break_end']] : null; }
-        return ['date' => $date, 'date_label' => tgl_id($date), 'rev' => rev_get(), 'bookings' => array_map('staff_booking_row', Booking::listDay($date)), 'therapists' => $ther, 'open' => S('open_time'), 'close' => S('close_time'), 'now_ts' => now_ts()];
+        // Rentang kalender: jam booking (termasuk toleransi), diperlebar bila ada reservasi di luarnya.
+        $list = Booking::listDay($date);
+        [$a, $z] = Slots::window($date);
+        $z = max($z, strtotime($date . ' ' . S('close_time') . ':00'));
+        foreach ($list as $b) if ($b['status'] !== 'cancelled') { $a = min($a, strtotime($b['start_at'])); $z = max($z, strtotime($b['end_at'])); }
+        $hmFrom = date('H:00', $a);
+        $zMin = min(1440, (int)ceil((($z - strtotime($date . ' 00:00:00')) / 60) / 60) * 60);
+        $hmTo = sprintf('%02d:00', intdiv($zMin, 60));
+        return ['from' => $hmFrom, 'to' => $hmTo, 'date' => $date, 'date_label' => tgl_id($date), 'rev' => rev_get(), 'bookings' => array_map('staff_booking_row', $list), 'therapists' => $ther, 'open' => S('open_time'), 'close' => S('close_time'), 'now_ts' => now_ts()];
     }];
     $R['book.catalog'] = ['GET', 'booking_manage', function () {
         require_once APP_ROOT . '/src/views/data.php';
@@ -495,7 +503,7 @@ function api_routes(): array
         return ['s' => $o, 'smtp_pass_set' => $set, 'admin_email' => (string)(Auth::user()['email'] ?? '')];
     }];
     $R['settings.save'] = ['POST', 'settings', function ($in) {
-        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_title', 'receipt_address', 'receipt_social', 'receipt_note', 'receipt_footer', 'receipt_show_points', 'howto', 'mail_driver', 'mail_from', 'mail_from_name', 'app_url', 'smtp_host', 'smtp_port', 'smtp_enc', 'smtp_user'];
+        $allowed = ['biz_name', 'biz_tagline', 'biz_address', 'biz_wa', 'biz_maps_lat', 'biz_maps_lng', 'open_time', 'close_time', 'book_before_open', 'book_after_close', 'open_days', 'slot_step', 'arrive_before', 'cancel_min_hours', 'noshow_grace', 'max_advance_days', 'therapist_choose', 'point_value', 'manual_disc_max_pct', 'receipt_title', 'receipt_address', 'receipt_social', 'receipt_note', 'receipt_footer', 'receipt_show_points', 'howto', 'mail_driver', 'mail_from', 'mail_from_name', 'app_url', 'smtp_host', 'smtp_port', 'smtp_enc', 'smtp_user'];
         $d = (array)($in['s'] ?? []);
         // Pengaturan email divalidasi sebelum disimpan.
         if (isset($d['mail_driver']) && !in_array($d['mail_driver'], ['mail', 'smtp'], true)) throw new UserError('Cara kirim email tidak valid.');
@@ -512,6 +520,7 @@ function api_routes(): array
         foreach ($allowed as $k) if (array_key_exists($k, $d)) S_set($k, trim((string)$d[$k]));
         foreach (['open_time', 'close_time'] as $k) if (!preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', S($k) ?? '')) throw new UserError('Format jam harus JJ:MM.');
         if (S('close_time') <= S('open_time')) throw new UserError('Jam tutup harus setelah jam buka.');
+        foreach (['book_before_open', 'book_after_close'] as $k) if (isset($d[$k]) && (!ctype_digit(S($k)) || (int)S($k) > 360)) throw new UserError('Toleransi jam booking harus angka 0–360 menit.');
         if (!in_array((int)S('slot_step'), [10, 15, 20, 30, 60], true)) throw new UserError('Langkah slot harus 10, 15, 20, 30, atau 60 menit.');
         audit('settings.save', 'settings', 0, implode(',', array_keys($d)));
         rev_bump();
@@ -563,7 +572,7 @@ function api_routes(): array
     $R['promo.list'] = ['GET', 'settings', function () {
         $ps = DB::all('SELECT * FROM promos ORDER BY id DESC');
         foreach ($ps as &$p) $p['items'] = DB::all('SELECT * FROM promo_items WHERE promo_id=? ORDER BY id', [$p['id']]);
-        return ['promos' => $ps, 'services' => DB::all('SELECT id, name, price, duration_min FROM services WHERE active=1 ORDER BY sort, id')];
+        return ['today' => today(), 'promos' => $ps, 'services' => DB::all('SELECT id, name, price, duration_min FROM services WHERE active=1 ORDER BY sort, id')];
     }];
     $R['promo.save'] = ['POST', 'settings', function ($in) {
         $name = trim((string)($in['name'] ?? ''));
@@ -593,6 +602,7 @@ function api_routes(): array
         $st = (string)($in['status'] ?? '');
         if (!in_array($st, ['draft', 'active', 'ended'], true)) throw new UserError('Status tidak valid.');
         if ($st === 'active') {
+            if ((string)DB::val('SELECT ends FROM promos WHERE id=?', [$id]) < today()) throw new UserError('Periode promo ini sudah lewat. Ubah dulu tanggal berakhirnya, lalu aktifkan.');
             $ready = 0;
             foreach (DB::all('SELECT * FROM promo_items WHERE promo_id=?', [$id]) as $it) {
                 if ((int)$it['duration_min'] > 0 && ((int)$it['is_package'] ? $it['includes'] !== '' : $it['service_id'] !== null)) $ready++;

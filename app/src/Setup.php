@@ -35,7 +35,7 @@ final class Setup
     {
         try { $ver = (int)(DB::val("SELECT v FROM settings WHERE k='schema_ver'") ?? 1); }
         catch (Throwable $e) { return; } // belum terpasang
-        if ($ver >= 4) return;
+        if ($ver >= 5) return;
 
         if ($ver < 2) { // v2: nama pengguna (username) untuk masuk.
             if (!self::hasUsername()) {
@@ -60,7 +60,10 @@ final class Setup
                 catch (PDOException $e) { if (!self::hasColumn('services', 'quota')) throw $e; }
             }
         }
-        if (!DB::exec("UPDATE settings SET v='4' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '4']);
+        if ($ver < 5) { // v5: toleransi booking sebelum jam buka & setelah jam tutup (menit).
+            foreach (['book_before_open' => '120', 'book_after_close' => '60'] as $k => $v) DB::tryInsert('settings', ['k' => $k, 'v' => $v]);
+        }
+        if (!DB::exec("UPDATE settings SET v='5' WHERE k='schema_ver'")) DB::tryInsert('settings', ['k' => 'schema_ver', 'v' => '5']);
         unset($GLOBALS['__S']);
     }
 
@@ -96,14 +99,14 @@ final class Setup
     private static function seedSettings(): void
     {
         $s = [
-            'schema_ver' => '4',
+            'schema_ver' => '5',
             'app_url' => 'https://ndbeauty.id', 'mail_driver' => 'mail', 'mail_from' => 'no-reply@ndbeauty.id', 'smtp_port' => '465', 'smtp_enc' => 'ssl',
             'biz_name' => 'ND Japanese Head Spa',
             'biz_tagline' => 'Relax • Revitalize • Rebalance',
             'biz_address' => 'Perumahan Surya Praja Permai Blok C7 No. 13, Jl. Sukahati, Cibinong, Kabupaten Bogor, Jawa Barat 16913',
             'biz_wa' => '085196741600',
             'biz_maps_lat' => '-6.4756', 'biz_maps_lng' => '106.8386',
-            'open_time' => '09:00', 'close_time' => '20:00', 'open_days' => '1,2,3,4,5,6,7',
+            'open_time' => '09:00', 'close_time' => '20:00', 'book_before_open' => '120', 'book_after_close' => '60', 'open_days' => '1,2,3,4,5,6,7',
             'slot_step' => '30', 'arrive_before' => '10',
             'cancel_min_hours' => '2', 'noshow_grace' => '30', 'max_advance_days' => '60',
             'therapist_choose' => '1',

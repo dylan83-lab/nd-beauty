@@ -33,6 +33,10 @@ Akun contoh (bila opsi "akun contoh" dicentang) — kata sandi `ND-Demo2026`:
 
 **Ganti semua kata sandi contoh** sebelum dipakai nyata.
 
+## Toleransi jam booking & menyelesaikan promo
+- **Jam booking**: di Pengaturan → Profil & Jam, atur *Booking boleh sebelum jam buka* (bawaan 120 menit) dan *setelah jam tutup* (bawaan 60 menit). Yang dibatasi adalah **jam mulai** perawatan: buka 09:00–20:00 berarti bisa dipesan 07:00–21:00, dan perawatan boleh selesai setelah itu. Shift pembuka/penutup (selisih maksimal 1 jam dari jam buka/tutup) otomatis ikut melayani jam tambahan.
+- **Selesaikan promo**: Pengaturan → Promo → **✔ Selesaikan Promo**. Promo hilang dari halaman pelanggan, booking, dan kasir; reservasi yang sudah dibuat dan riwayat transaksi tidak berubah. Halaman depan (`index.html`) statis — teks promo di sana diubah lewat kode.
+
 ## Promo di kasir & hapus transaksi
 - **Promo di kasir**: tab **🎁 Promo** menampilkan item dari promo yang berstatus **Aktif** dan periodenya mencakup hari ini; harga promo dibekukan dari data promo. Diskon member tidak berlaku pada baris promo kecuali paket member mengizinkan "digabung promo". Jika tab kosong, kasir melihat alasannya (Draf / belum mulai / berakhir) — atur di Pengaturan → Promo.
 - **Hapus data (khusus admin)** — tombol **Hapus** di tiap daftar: penjualan (Cetak Struk), reservasi (Antrean & Kalender; juga dari riwayat pelanggan), pelanggan (Pelanggan), mutasi kas manual (Kas & Keuangan → Mutasi), dan catatan stok masuk/penyesuaian (Stok → Kartu Stok). Sebelum menghapus, aplikasi menampilkan **akibatnya** (kas, stok, poin, keanggotaan, status bayar), meminta **alasan** dan **mengetik teks konfirmasi** (nomor struk / kode reservasi / `HAPUS`). Akibatnya dibalik seolah data tak pernah ada; jejaknya tersimpan di log audit.

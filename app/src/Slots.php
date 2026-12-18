@@ -24,6 +24,54 @@ final class Slots
         return $sid > 0 ? DB::one('SELECT * FROM shifts WHERE id=?', [$sid]) : null;
     }
 
+    /** Toleransi booking di luar jam operasional (menit): [sebelum jam buka, setelah jam tutup]. */
+    public static function extra(): array
+    {
+        return [max(0, min(360, (int)S('book_before_open', '120'))), max(0, min(360, (int)S('book_after_close', '60')))];
+    }
+
+    /** Rentang jam MULAI perawatan yang boleh dipesan pada satu tanggal: [paling awal, paling lambat] (timestamp). */
+    public static function window(string $date): array
+    {
+        [$before, $after] = self::extra();
+        return [
+            max(strtotime($date . ' 00:00:00'), strtotime($date . ' ' . S('open_time', '09:00') . ':00') - $before * 60),
+            min(strtotime($date . ' 23:45:00'), strtotime($date . ' ' . S('close_time', '20:00') . ':00') + $after * 60),
+        ];
+    }
+
+    public static function windowText(): string
+    {
+        [$a, $b] = self::window(today());
+        return date('H:i', $a) . '–' . date('H:i', $b);
+    }
+
+    /**
+     * Jam mulai yang bisa dilayani satu shift untuk perawatan berdurasi $durSec: [paling awal, paling lambat].
+     * Shift pembuka (mulai bersamaan dengan jam buka) ikut melayani toleransi sebelum buka; shift penutup (selesai bersamaan
+     * dengan jam tutup) ikut melayani toleransi setelah tutup. Shift lain tetap sebatas jamnya sendiri.
+     */
+    public static function shiftRange(string $date, array $sh, int $durSec): array
+    {
+        $open = S('open_time', '09:00'); $close = S('close_time', '20:00');
+        $e = DB::one('SELECT MIN(start_time) AS a, MAX(end_time) AS b FROM shifts WHERE active=1');
+        // Jam shift boleh selisih sampai 1 jam dari jam operasional (mis. shift berakhir 20:00, toko tutup 21:00).
+        $hm = fn(string $t, int $min) => date('H:i', strtotime($t) + $min * 60);
+        $opening = $sh['start_time'] <= min($hm($open, 60), max($open, (string)($e['a'] ?? $open)));
+        $closing = $sh['end_time'] >= max($hm($close, -60), min($close, (string)($e['b'] ?? $close)));
+        [$first, $last] = self::window($date);
+        $from = strtotime($date . ' ' . $sh['start_time'] . ':00');
+        $to = strtotime($date . ' ' . $sh['end_time'] . ':00') - $durSec;
+        return [$opening ? min($from, $first) : $from, $closing ? max($to, $last) : $to];
+    }
+
+    public static function shiftCovers(string $date, array $sh, string $start, string $end): bool
+    {
+        $s = strtotime($start);
+        [$from, $to] = self::shiftRange($date, $sh, strtotime($end) - $s);
+        return $s >= $from && $s <= $to;
+    }
+
     public static function context(string $date, ?int $exclude = null): array
     {
         $shifts = [];
@@ -112,7 +160,7 @@ final class Slots
             if ($therapistId && $t['id'] !== $therapistId) continue;
             $sh = $t['shift'];
             if (!$sh) continue;
-            if ($start < $date . ' ' . $sh['start_time'] . ':00' || $end > $date . ' ' . $sh['end_time'] . ':00') continue;
+            if (!self::shiftCovers($date, $sh, $start, $end)) continue;
             if ($sh['break_start'] && $sh['break_end'] && self::overlap($start, $end, $date . ' ' . $sh['break_start'] . ':00', $date . ' ' . $sh['break_end'] . ':00')) continue;
             $okAll = true; $okNeed = true;
             foreach ($svcIds as $sid) if (empty($ctx['skills'][$t['id']][(int)$sid])) { $okAll = false; if (in_array($sid, $need, true)) $okNeed = false; }
@@ -174,8 +222,7 @@ final class Slots
                 if (!$skilled) {
                     $msg[] = 'Terapis yang bertugas (' . $names($withShift) . ') belum diberi keahlian untuk layanan ini. Centang layanannya di Pengaturan → Pegawai & Akses → (pilih terapis) → "Layanan yang dikuasai".';
                 } else {
-                    $from = fn($t) => max(now_ts(), strtotime($date . ' ' . $t['shift']['start_time'] . ':00'));
-                    $fit = array_filter($skilled, fn($t) => strtotime($date . ' ' . $t['shift']['end_time'] . ':00') - $duration * 60 >= $from($t));
+                    $fit = array_filter($skilled, function ($t) use ($date, $duration) { [$from, $to] = self::shiftRange($date, $t['shift'], $duration * 60); return $to >= max(now_ts(), $from); });
                     if (!$fit) {
                         $ends = array_map(fn($t) => $t['shift']['end_time'], $skilled); sort($ends);
                         $msg[] = 'Shift terapis yang bisa melayani (' . $names($skilled) . ') berakhir pukul ' . end($ends) . ', tidak cukup untuk layanan ' . $duration . ' menit. Perpanjang shift di Shift & Jadwal atau pilih tanggal lain.';
@@ -190,8 +237,8 @@ final class Slots
         $label = $rt === 'headspa' ? 'Kursi Head Spa' : 'Meja Perawatan';
         $res = array_filter($ctx['resources'], fn($r) => $r['type'] === $rt);
         if (!$res) $msg[] = 'Tidak ada ' . $label . ' yang aktif. Tambah atau aktifkan di Pengaturan → Kursi & Ruang.';
-        if ($date === today() && strtotime($date . ' ' . S('close_time', '20:00') . ':00') - $duration * 60 < now_ts()) {
-            $msg[] = 'Sisa jam operasional hari ini (tutup ' . S('close_time', '20:00') . ') tidak cukup untuk layanan ' . $duration . ' menit. Jam tutup diatur di Pengaturan → Profil & Jam.';
+        if ($date === today() && self::window($date)[1] < now_ts()) {
+            $msg[] = 'Jam booking hari ini sudah lewat (mulai paling lambat ' . date('H:i', self::window($date)[1]) . '). Jam tutup dan toleransinya diatur di Pengaturan → Profil & Jam.';
         }
         if ($qTxt) $msg[] = 'Layanan berkuota yang ikut membatasi: ' . $qTxt . '.';
         return $msg ?: ['Semua jam yang tersisa sudah terisi.'];
@@ -212,19 +259,18 @@ final class Slots
         if ($duration <= 0 || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) return [];
         if ($date < today() || !self::isOpenDay($date)) return [];
         if (!$staff && $date > date('Y-m-d', strtotime('+' . (int)S('max_advance_days', '60') . ' days'))) return [];
-        $open = S('open_time', '09:00');
-        $close = S('close_time', '20:00');
+        [$first, $lastStart] = self::window($date);
         $step = $staff ? 15 : max(5, (int)S('slot_step', '30'));
         $arrive = (int)S('arrive_before', '10');
         $resType = self::resourceType($svcIds);
         $ctx = self::context($date, $exclude);
-        $lastStart = strtotime($date . ' ' . $close . ':00') - $duration * 60;
         $out = [];
+
         $times = [];
-        for ($t = strtotime($date . ' ' . $open . ':00'); $t <= $lastStart; $t += $step * 60) $times[] = $t;
+        for ($t = $first; $t <= $lastStart; $t += $step * 60) $times[] = $t;
         if ($staff && $date === today()) {
             $n = (int)ceil(now_ts() / 300) * 300;
-            if ($n >= strtotime($date . ' ' . $open . ':00') && $n <= $lastStart) { $times[] = $n; sort($times); $times = array_values(array_unique($times)); }
+            if ($n >= $first && $n <= $lastStart) { $times[] = $n; sort($times); $times = array_values(array_unique($times)); }
         }
         $nowTs = now_ts();
         foreach ($times as $t) {

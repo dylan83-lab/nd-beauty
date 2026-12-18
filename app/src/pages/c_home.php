@@ -50,7 +50,7 @@ page_start(['title' => 'Beranda', 'area' => 'customer', 'active' => '']); ?>
     <div class="arrive" style="margin-top:12px">Mohon hadir di lokasi paling lambat <?= (int)S('arrive_before') ?> menit sebelum jadwal perawatan.</div></div>
   <div class="card"><h3>Lokasi &amp; Kontak</h3>
     <p style="margin-bottom:6px"><?= e(S('biz_address')) ?></p>
-    <p class="mut" style="margin-bottom:12px">Buka Senin–Minggu, <?= e(S('open_time')) ?>–<?= e(S('close_time')) ?> WIB</p>
+    <p class="mut" style="margin-bottom:12px">Buka Senin–Minggu, <?= e(S('open_time')) ?>–<?= e(S('close_time')) ?> WIB<br><small>Booking dilayani untuk jam mulai <?= e(Slots::windowText()) ?> WIB</small></p>
     <div class="row"><a class="btn sm" target="_blank" rel="noopener" href="<?= e(maps_url()) ?>"><?= icon('pin', 18) ?> Petunjuk Lokasi</a>
     <a class="btn sm ok" target="_blank" rel="noopener" href="<?= e(wa_link($wa, 'Halo ND Japanese Head Spa, saya ingin bertanya.')) ?>"><?= icon('phone', 18) ?> Hubungi WhatsApp</a></div></div>
 </section>
